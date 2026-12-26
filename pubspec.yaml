@@ -1,0 +1,24 @@
+name: jampipe
+description: "JamPipe: vídeos do YouTube sem anúncios, com Flutter e NewPipe Extractor."
+publish_to: 'none'
+
+# O nome antes do "+" vira versionName no Android e deve ser igual à tag do GitHub (sem o "v").
+# O número depois do "+" vira versionCode e precisa sempre aumentar.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  video_player: ^2.14.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

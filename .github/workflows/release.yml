@@ -1,0 +1,203 @@
+name: JamPipe Release (APK + IPA)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jampipe-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Validar versão
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Validar versão do pubspec e da tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_LINE=$(awk '/^version:/{print $2; exit}' pubspec.yaml | tr -d '\r"'"'"'')
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE#*+}"
+          if [ "$VERSION_NAME" = "$VERSION_LINE" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::Use o formato version: X.Y.Z+N no pubspec.yaml."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION_NAME" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME não combina com a versão $VERSION_NAME do pubspec.yaml."
+            exit 1
+          fi
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "JamPipe $VERSION_NAME (build $VERSION_CODE)"
+
+  android:
+    name: APK (Android)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Opcional: configure estes 4 secrets para assinar com uma chave fixa.
+      # Sem eles, o build usa a chave de debug do runner (veja o README).
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Configurar Flutter 3.50.4
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - name: Preparar assinatura de release (opcional)
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/jampipe-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=jampipe-release.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+          chmod 600 android/app/jampipe-release.jks android/key.properties
+          echo "Assinatura de release configurada pelos secrets."
+
+      - name: Avisar quando a assinatura fixa não está configurada
+        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        shell: bash
+        run: |
+          echo "::warning::Nenhum secret de assinatura configurado. O APK usará a chave de debug do runner; para atualizar sem desinstalar, configure os secrets de assinatura."
+
+      - name: Instalar dependências
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analisar código
+        run: flutter analyze
+
+      - name: Rodar testes
+        run: flutter test
+
+      - name: Gerar APK universal
+        run: flutter build apk --release --no-pub
+
+      - name: Gerar APKs por arquitetura
+        run: flutter build apk --release --split-per-abi --no-pub
+
+      - name: Separar arquivos e gerar SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.version.outputs.name }}"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/JamPipe-${VERSION}-universal.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [ -f "$src" ]; then
+              cp "$src" "dist/JamPipe-${VERSION}-${abi}.apk"
+            fi
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist
+          cat "dist/SHA256SUMS.txt"
+
+      - name: Guardar APKs como artifact do workflow
+        uses: actions/upload-artifact@v7
+        with:
+          name: JamPipe-${{ needs.version.outputs.name }}-android
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar GitHub Release (somente em tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          name: JamPipe ${{ github.ref_name }}
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+
+  ios:
+    name: IPA sem assinatura (iOS)
+    needs: [version, android]
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Configurar Flutter 3.50.4
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - name: Instalar dependências
+        run: flutter pub get --enforce-lockfile
+
+      - name: Gerar app iOS sem assinatura
+        run: flutter build ios --release --no-codesign --no-pub
+
+      - name: Empacotar o IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.version.outputs.name }}"
+          mkdir -p dist
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry "dist/JamPipe-${VERSION}-unsigned.ipa" Payload
+          rm -rf Payload
+          (cd dist && sha256sum *.ipa > SHA256SUMS-ios.txt)
+          ls -lh dist
+          cat "dist/SHA256SUMS-ios.txt"
+
+      - name: Guardar IPA como artifact do workflow
+        uses: actions/upload-artifact@v7
+        with:
+          name: JamPipe-${{ needs.version.outputs.name }}-ios
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar IPA na GitHub Release (somente em tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          name: JamPipe ${{ github.ref_name }}
+          files: |
+            dist/*.ipa
+            dist/SHA256SUMS-ios.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: false
