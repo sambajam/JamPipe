@@ -3,6 +3,8 @@
          O player de mídia (media3/ExoPlayer) adiciona ACCESS_NETWORK_STATE e WAKE_LOCK
          no manifesto final. O AndroidX adiciona uma permissão interna de assinatura. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Mantém o vídeo (som) tocando com a tela apagada. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
     <application
         android:label="JamPipe"

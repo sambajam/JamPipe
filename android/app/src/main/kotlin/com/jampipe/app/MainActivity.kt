@@ -1,7 +1,9 @@
 package com.jampipe.app
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -11,6 +13,22 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor: ExecutorService = Executors.newCachedThreadPool()
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    /** Mantém a CPU ligada durante a reprodução, mesmo com a tela apagada. */
+    private fun setAwake(enabled: Boolean) {
+        if (enabled) {
+            val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JamPipe:playback")
+                .also {
+                    it.setReferenceCounted(false)
+                    wakeLock = it
+                }
+            lock.acquire(6 * 60 * 60 * 1000L)
+        } else {
+            wakeLock?.takeIf { it.isHeld }?.release()
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -28,6 +46,11 @@ class MainActivity : FlutterActivity() {
 
                     "extract" -> runAsync(result) {
                         NewPipeGateway.extract(arguments["url"] as? String ?: "")
+                    }
+
+                    "setAwake" -> {
+                        setAwake(arguments["enabled"] as? Boolean ?: false)
+                        result.success(null)
                     }
 
                     else -> result.notImplemented()
@@ -54,6 +77,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        setAwake(false)
         executor.shutdownNow()
         super.onDestroy()
     }

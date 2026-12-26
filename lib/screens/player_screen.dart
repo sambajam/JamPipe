@@ -41,6 +41,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double? _dragMs;
   bool _wasPlayingBeforeDrag = false;
   int _playerRequest = 0;
+  bool _awakeHeld = false;
+
+  static const MethodChannel _powerChannel = MethodChannel(
+    'com.jampipe.app/newpipe',
+  );
+
+  /// Mantém a CPU ligada enquanto o vídeo toca, para continuar com a tela apagada.
+  void _syncAwake(VideoPlayerController controller) {
+    if (_controller != controller) return;
+    final playing = controller.value.isPlaying;
+    if (playing == _awakeHeld) return;
+    _awakeHeld = playing;
+    _powerChannel.invokeMethod<void>('setAwake', playing).catchError((_) {});
+  }
+
+  void _releaseAwake() {
+    if (!_awakeHeld) return;
+    _awakeHeld = false;
+    _powerChannel.invokeMethod<void>('setAwake', false).catchError((_) {});
+  }
 
   @override
   void initState() {
@@ -51,6 +71,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _playerRequest++;
+    _releaseAwake();
     final controller = _controller;
     _controller = null;
     controller?.dispose();
@@ -144,10 +165,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         await controller.dispose();
         return false;
       }
+      controller.addListener(() => _syncAwake(controller));
       setState(() {
         _controller = controller;
         _initializingPlayer = false;
       });
+      _syncAwake(controller);
       return true;
     } catch (error) {
       debugPrint('JamPipe player: falha em ${option.label}: $error');

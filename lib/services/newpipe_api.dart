@@ -71,16 +71,10 @@ class NewPipeApi {
 
   static Future<VideoDetail> extract(String url) async {
     try {
-      final Map<String, dynamic> map;
-      if (_useNativeChannel) {
-        final result = await _channel.invokeMethod<Map<Object?, Object?>>(
-          'extract',
-          {'url': url},
-        );
-        map = _toStringMap(result);
-      } else {
-        map = await YoutubeWeb.extract(url);
-      }
+      // A extração do vídeo usa sempre o extrator Dart (cliente ANDROID_VR).
+      // O cliente padrão do NewPipe Extractor no Android passou a pedir login
+      // ("Sign in to confirm you're not a bot"), então ele não é usado aqui.
+      final map = await YoutubeWeb.extract(url);
       final detail = VideoDetail.fromMap(map);
       if (detail.streams.isEmpty) {
         throw const JamPipeException(

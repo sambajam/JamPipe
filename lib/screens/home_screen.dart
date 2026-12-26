@@ -169,10 +169,10 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _buildHeader(),
                 if (_searchQuery == null) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
                   _buildKioskChips(),
                 ],
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Expanded(
                   child: _searchQuery != null
                       ? _buildSearchContent()
@@ -208,87 +208,61 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Row(
         children: [
-          Row(
-            children: [
-              const JamLogo(size: 36),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
+          const JamLogo(size: 30),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              focusNode: _searchFocus,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _runSearch,
+              onTapOutside: (_) => _searchFocus.unfocus(),
+              cursorColor: JamColors.primary,
+              style: const TextStyle(fontSize: 14.5, color: JamColors.text),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Buscar vídeos no YouTube',
+                hintStyle: const TextStyle(
+                  fontSize: 14.5,
+                  color: JamColors.muted,
+                ),
+                filled: true,
+                fillColor: JamColors.surface,
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: searching ? JamColors.primary : JamColors.muted,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 38,
+                  minHeight: 38,
+                ),
+                suffixIcon: suffixIcon,
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 38,
+                  minHeight: 38,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 6,
+                  vertical: 10,
                 ),
-                decoration: BoxDecoration(
-                  color: JamColors.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: JamColors.border),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: JamColors.border),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.shield_outlined,
-                      size: 14,
-                      color: JamColors.success,
-                    ),
-                    SizedBox(width: 5),
-                    Text(
-                      'Sem anúncios',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: JamColors.muted,
-                      ),
-                    ),
-                  ],
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: JamColors.border),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Vídeos do YouTube, direto ao ponto.',
-            style: TextStyle(fontSize: 13, color: JamColors.muted),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _searchController,
-            focusNode: _searchFocus,
-            textInputAction: TextInputAction.search,
-            onSubmitted: _runSearch,
-            onTapOutside: (_) => _searchFocus.unfocus(),
-            cursorColor: JamColors.primary,
-            style: const TextStyle(fontSize: 15, color: JamColors.text),
-            decoration: InputDecoration(
-              hintText: 'Buscar vídeos no YouTube',
-              hintStyle: const TextStyle(fontSize: 15, color: JamColors.muted),
-              filled: true,
-              fillColor: JamColors.surface,
-              prefixIcon: Icon(
-                Icons.search_rounded,
-                color: searching ? JamColors.primary : JamColors.muted,
-              ),
-              suffixIcon: suffixIcon,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: JamColors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: JamColors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(
-                  color: JamColors.primary,
-                  width: 1.5,
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: JamColors.primary,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
@@ -303,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       height: 42,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         itemCount: _kiosks.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
