@@ -472,3 +472,4 @@ versão do JamPipe.
 - No iOS, o extrator em Dart segue a mesma API interna usada pelo NewPipe
   Extractor, mas não contém código do Extractor (que é Java/Kotlin).
 - Use somente para conteúdo permitido na sua jurisdição e respeite os direitos autorais.
+# JamPipe
