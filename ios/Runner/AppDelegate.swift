@@ -14,10 +14,9 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
     // Preferências do JamPipe (idioma e filtros) no NSUserDefaults.
-    let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "JamPipeSettings")
     let channel = FlutterMethodChannel(
       name: "com.jampipe.app/settings",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     channel.setMethodCallHandler { call, result in
       let defaults = UserDefaults.standard
