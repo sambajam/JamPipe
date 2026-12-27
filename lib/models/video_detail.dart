@@ -1,3 +1,4 @@
+import '../utils/app_strings.dart';
 import 'video_item.dart';
 
 /// Um formato de vídeo com áudio que o player consegue abrir diretamente.
@@ -24,10 +25,11 @@ class VideoStreamOption {
 
   /// Texto curto para o seletor de qualidade, por exemplo "720p • MP4".
   String get label {
-    if (isHls) return 'Automático (HLS)';
+    final strings = currentStrings;
+    if (isHls) return strings.autoQuality;
     final resolution = height > 0
         ? '${height}p'
-        : (quality.trim().isNotEmpty ? quality.trim() : 'Vídeo');
+        : (quality.trim().isNotEmpty ? quality.trim() : strings.formatVideo);
     const formatNames = <String, String>{
       'MPEG_4': 'MP4',
       'WEBM': 'WEBM',

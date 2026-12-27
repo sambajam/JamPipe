@@ -3,6 +3,7 @@ package com.jampipe.app
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
@@ -33,16 +34,38 @@ object NewPipeGateway {
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0"
 
-    private val youtube: StreamingService by lazy {
-        NewPipe.init(ExtractorDownloader(), Localization("pt", "BR"))
-        NewPipe.getService("YouTube")
+    private const val SEARCH_URL =
+        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+
+    private var cachedYoutube: StreamingService? = null
+    private var cachedLocale: String? = null
+
+    /**
+     * Serviço do YouTube com o idioma e a região pedidos.
+     *
+     * O NewPipe Extractor guarda o idioma/região na inicialização, então o
+     * serviço é recriado quando a combinação muda (por exemplo, ao trocar de
+     * filtro nas configurações).
+     */
+    @Synchronized
+    private fun youtubeFor(language: String?, region: String?): StreamingService {
+        val hl = language?.trim()?.ifEmpty { null } ?: "pt"
+        val gl = region?.trim()?.ifEmpty { null } ?: "BR"
+        val key = "$hl-$gl"
+        val current = cachedYoutube
+        if (current != null && cachedLocale == key) return current
+        NewPipe.init(ExtractorDownloader(), Localization(hl, gl))
+        val service = NewPipe.getService("YouTube")
+        cachedYoutube = service
+        cachedLocale = key
+        return service
     }
 
-    /** Vídeos de uma seção do YouTube (ao vivo, música, games, filmes, podcasts). */
+    /** Vídeos de uma seção do YouTube (ao vivo ou podcasts). */
     @Throws(IOException::class, ExtractionException::class)
     fun home(kioskId: String): Map<String, Any?> {
         val kiosk = kioskId.ifBlank { "live" }
-        val extractor = youtube.kioskList.getExtractorById(kiosk, null)
+        val extractor = youtubeFor("pt", "BR").kioskList.getExtractorById(kiosk, null)
         extractor.fetchPage()
         val info = KioskInfo.getInfo(extractor)
         return linkedMapOf(
@@ -51,27 +74,54 @@ object NewPipeGateway {
         )
     }
 
-    /** Busca somente vídeos, sem canais, playlists ou anúncios. */
+    /**
+     * Busca somente vídeos, sem canais, playlists ou anúncios.
+     *
+     * [page] é o `nextPage` da página anterior; quando vem preenchido, devolve
+     * a próxima página da mesma busca. O resultado traz `nextPage` para
+     * continuar (ou nulo quando não há mais conteúdo).
+     */
     @Throws(IOException::class, ExtractionException::class)
-    fun search(rawQuery: String): Map<String, Any?> {
+    fun search(
+        rawQuery: String,
+        page: String? = null,
+        language: String? = null,
+        region: String? = null,
+    ): Map<String, Any?> {
         val query = rawQuery.trim()
         if (query.isEmpty()) {
-            return linkedMapOf("query" to "", "items" to emptyList<Map<String, Any?>>())
+            return linkedMapOf(
+                "query" to "",
+                "items" to emptyList<Map<String, Any?>>(),
+                "nextPage" to null,
+            )
         }
+        val service = youtubeFor(language, region)
         val handler: SearchQueryHandler =
-            youtube.searchQHFactory.fromQuery(query, listOf("videos"), "")
-        val info = SearchInfo.getInfo(youtube, handler)
-        return linkedMapOf(
-            "query" to info.searchString,
-            "items" to info.relatedItems.mapNotNull(::toStreamItem),
-        )
+            service.searchQHFactory.fromQuery(query, listOf("videos"), "")
+        val token = page?.trim().orEmpty()
+        return if (token.isEmpty()) {
+            val info = SearchInfo.getInfo(service, handler)
+            linkedMapOf(
+                "query" to info.searchString,
+                "items" to info.relatedItems.mapNotNull(::toStreamItem),
+                "nextPage" to info.nextPage?.id,
+            )
+        } else {
+            val more = SearchInfo.getMoreItems(service, handler, Page(SEARCH_URL, token))
+            linkedMapOf(
+                "query" to query,
+                "items" to more.items.mapNotNull(::toStreamItem),
+                "nextPage" to more.nextPage?.id,
+            )
+        }
     }
 
     /** Extrai título, canal, descrição, qualidades e vídeos relacionados. */
     @Throws(IOException::class, ExtractionException::class)
     fun extract(url: String): Map<String, Any?> {
         require(url.isNotBlank()) { "Link do vídeo vazio." }
-        val info = StreamInfo.getInfo(youtube, url)
+        val info = StreamInfo.getInfo(youtubeFor("pt", "BR"), url)
 
         // getVideoStreams() traz vídeos com áudio. Preferimos MP4/WebM progressivos,
         // que tocam direto no player sem precisar juntar faixas.

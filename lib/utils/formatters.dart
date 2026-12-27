@@ -1,4 +1,7 @@
-// Formata números e durações no padrão brasileiro, sem depender de pacotes extras.
+// Formata números e durações, sem depender de pacotes extras.
+// O idioma atual vem das configurações (português por padrão).
+
+import 'app_strings.dart';
 
 String _oneDecimal(double value) {
   final fixed = value.toStringAsFixed(1);
@@ -10,23 +13,29 @@ String _oneDecimal(double value) {
 /// 950 -> "950"; 1234 -> "1,2 mil"; 2300000 -> "2,3 mi".
 String compactCount(int value) {
   if (value < 0) return '';
+  final strings = currentStrings;
   if (value < 1000) return '$value';
-  if (value < 1000000) return '${_oneDecimal(value / 1000)} mil';
-  if (value < 1000000000) return '${_oneDecimal(value / 1000000)} mi';
-  return '${_oneDecimal(value / 1000000000)} bi';
+  if (value < 1000000) {
+    return strings.compactThousand(_oneDecimal(value / 1000));
+  }
+  if (value < 1000000000) {
+    return strings.compactMillion(_oneDecimal(value / 1000000));
+  }
+  return strings.compactBillion(_oneDecimal(value / 1000000000));
 }
 
 String formatViews(int value) {
   if (value < 0) return '';
-  if (value == 1) return '1 visualização';
-  return '${compactCount(value)} visualizações';
+  final strings = currentStrings;
+  if (value == 1) return strings.viewsOne;
+  return strings.viewsMany(compactCount(value));
 }
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
 /// 95 -> "1:35"; 3725 -> "1:02:05"; -1 -> "AO VIVO".
 String formatDuration(int seconds) {
-  if (seconds < 0) return 'AO VIVO';
+  if (seconds < 0) return currentStrings.liveBadge;
   final hours = seconds ~/ 3600;
   final minutes = (seconds % 3600) ~/ 60;
   final secs = seconds % 60;

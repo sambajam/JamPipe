@@ -1,3 +1,5 @@
+import '../utils/app_strings.dart';
+
 /// Resumo de um vídeo que aparece na tela inicial, na busca ou nos relacionados.
 class VideoItem {
   const VideoItem({
@@ -23,7 +25,7 @@ class VideoItem {
   factory VideoItem.fromMap(Map<String, dynamic> map) {
     return VideoItem(
       url: (map['url'] as String?) ?? '',
-      title: (map['title'] as String?) ?? 'Vídeo sem título',
+      title: (map['title'] as String?) ?? currentStrings.untitledVideo,
       uploader: (map['uploader'] as String?) ?? '',
       thumbnail: (map['thumbnail'] as String?) ?? '',
       durationSeconds: (map['duration'] as num?)?.toInt() ?? 0,
@@ -33,17 +35,29 @@ class VideoItem {
   }
 }
 
-/// Uma seção da tela inicial (ao vivo, música, games...).
+/// Uma página de vídeos (seção da tela inicial ou resultado de busca).
+///
+/// [nextPage] é o marcador da próxima página. Quando é nulo, não há mais
+/// conteúdo para carregar.
 class HomeFeed {
-  const HomeFeed({required this.section, required this.items});
+  const HomeFeed({
+    required this.section,
+    required this.items,
+    this.nextPage,
+  });
 
   final String section;
   final List<VideoItem> items;
+  final String? nextPage;
+
+  bool get hasMore => nextPage != null && nextPage!.isNotEmpty;
 
   factory HomeFeed.fromMap(Map<String, dynamic> map) {
+    final next = (map['nextPage'] as String?)?.trim();
     return HomeFeed(
       section: (map['section'] as String?) ?? '',
       items: parseVideoItems(map['items']),
+      nextPage: next == null || next.isEmpty ? null : next,
     );
   }
 }

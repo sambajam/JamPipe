@@ -1,10 +1,10 @@
 # JamPipe
 
 Aplicativo feito em Flutter para assistir a vídeos do YouTube sem anúncios, sem
-login e sem rastreamento. No Android, a busca, as seções da tela inicial e a
-extração dos vídeos usam o **NewPipe Extractor v0.27.2** dentro do próprio
-aparelho. No iPhone, um extrator equivalente em Dart fala com a mesma API do
-YouTube.
+login e sem rastreamento. No Android, a busca e as abas da tela inicial usam o
+**NewPipe Extractor v0.27.2** dentro do próprio aparelho; a extração dos vídeos
+usa o extrator em Dart. No iPhone, um extrator equivalente em Dart fala com a
+mesma API do YouTube.
 
 > **Saídas do build:** Android gera **APK**; iPhone gera **IPA sem assinatura**
 > (`JamPipe-1.0.0-unsigned.ipa`). O `.ipa` só é gerado em macOS com Xcode, por
@@ -22,18 +22,20 @@ YouTube.
 
 ## O que o app faz
 
-- Tela inicial com seções: **Ao vivo**, **Games** e **Podcasts** (as que retornaram vídeos no teste real com o Extractor v0.27.2).
+- Tela inicial com abas: **Ao vivo**, **Podcasts**, **News**, **IT**, **Música**, **Geopolítica** e **Arte**. Cada aba é uma busca por tema no YouTube e a lista rola sem limite: carrega mais vídeos enquanto houver conteúdo.
+- A busca também carrega mais páginas ao rolar e o campo cresce ao ser tocado, para mostrar o texto inteiro.
+- Ícone de configurações no canto superior direito: escolha o idioma do aplicativo (**Português** ou **English**) e filtre o conteúdo por **região**, **idioma do conteúdo**, **gênero** e **ano**. As preferências ficam salvas no aparelho.
 - Busca somente de vídeos, com miniatura, canal, duração, visualizações e data.
 - Player em tela cheia (paisagem) com play/pause, barra de progresso e troca de qualidade.
 - Reprodução por HLS adaptativo (padrão atual do YouTube) ou por formatos progressivos MP4/WebM. Quando há mais de um formato, a qualidade pode ser trocada na tela do vídeo.
 - Descrição do vídeo, dados do canal e lista de próximos vídeos.
-- Interface em português, tema escuro.
+- Interface em português ou inglês (escolha nas configurações), tema escuro.
 - Permissões no manifesto final: `INTERNET` (pedida pelo JamPipe), `ACCESS_NETWORK_STATE` e `WAKE_LOCK` (adicionadas pelo player de mídia) e uma permissão interna de assinatura do AndroidX. Nenhuma acessa localização, contatos, câmera ou arquivos. Sem anúncios, analytics, login ou armazenamento de dados.
 
 ### Limites desta versão
 
 - Não baixa vídeos para o celular.
-- Não toca em janela flutuante. No Android e no iPhone o áudio e o vídeo continuam tocando em segundo plano, com a tela apagada (o vídeo pausa se o sistema encerrar o app).
+- Não toca em janela flutuante. No Android o áudio continua tocando em segundo plano com a tela apagada e depois de sair do app: um serviço em primeiro plano mostra "Tocando em segundo plano" e o motor do Flutter fica guardado no processo. No iPhone o áudio continua em segundo plano e com a tela apagada (`UIBackgroundModes audio`). Se o sistema forçar o encerramento do app, o vídeo pausa.
 - Não faz login, não acessa inscrições e não salva histórico/favoritos.
 - Não abre links do YouTube recebidos de outros apps.
 - Se o YouTube bloquear o pedido ("confirme que você não é um robô"), o app
@@ -69,8 +71,9 @@ Flutter (Dart) ── HTTPS (InnerTube) ──► YouTube ──► MP4/HLS dire
 - **Interface:** Flutter 3.50.4 / Dart 3.14.4, pacote `material_ui` e `video_player`.
 - **Extração no Android:** `com.github.teamnewpipe:NewPipeExtractor:v0.27.2` (JitPack).
 - **Extração do vídeo:** `lib/services/youtube_web.dart` faz em Dart as mesmas
-  chamadas internas do YouTube que o NewPipe usa (InnerTube). A busca e as seções
-  usam o cliente WEB (Android) ou o NewPipe nativo (lista no Android); o vídeo
+  chamadas internas do YouTube que o NewPipe usa (InnerTube). A busca e as abas
+  usam o cliente WEB no iOS e o NewPipe nativo no Android, ambos com paginação
+  (rolagem infinita); o vídeo
   tenta os clientes ANDROID_VR, ANDROID, IOS e VISIONOS, primeiro pela rede do
   aparelho e depois só por IPv4 (o bloqueio de robô costuma valer só para um
   endereço ou família de endereços). Não há servidor do JamPipe.
@@ -78,18 +81,32 @@ Flutter (Dart) ── HTTPS (InnerTube) ──► YouTube ──► MP4/HLS dire
   O vídeo toca direto na URL extraída; nada passa por um servidor do JamPipe.
 - **Comunicação no Android:** `MethodChannel("com.jampipe.app/newpipe")` com os
   métodos `home`, `search` e `extract`. A rede roda fora da thread principal.
+  O canal `com.jampipe.app/settings` lê e grava as preferências no
+  `SharedPreferences` (e no `NSUserDefaults` no iPhone).
+- **Filtros:** região e idioma do conteúdo vão no contexto dos pedidos ao
+  YouTube (e o `Gateway.kt` reinicializa o NewPipe Extractor com o idioma/região
+  escolhidos). Gênero e ano entram como palavras na consulta, porque o YouTube
+  não tem filtro direto por gênero ou por um ano específico.
 
 Arquivos principais:
 
 | Arquivo | Função |
 | --- | --- |
-| `lib/main.dart` | Inicializa o app, tema e orientação retrato. |
-| `lib/screens/home_screen.dart` | Cabeçalho, busca, seções e lista de vídeos. |
+| `lib/main.dart` | Inicializa o app, preferências, tema e orientação retrato. |
+| `lib/screens/home_screen.dart` | Cabeçalho com botão de configurações, busca, abas e lista de vídeos. |
+| `lib/screens/settings_screen.dart` | Idioma do app e filtros de região, idioma, gênero e ano. |
 | `lib/screens/player_screen.dart` | Player, controles, qualidade, descrição e relacionados. |
+| `lib/models/app_settings.dart` | Preferências e filtros de conteúdo. |
+| `lib/services/settings_controller.dart` | Lê/salva preferências e avisa as telas. |
+| `lib/utils/app_strings.dart` | Textos da interface em português e inglês. |
 | `lib/services/newpipe_api.dart` | Escolhe o extrator (Android ou iOS) e traduz os erros. |
 | `lib/services/youtube_web.dart` | Extrator do YouTube em Dart, usado no iOS. |
 | `android/app/src/main/kotlin/com/jampipe/app/Gateway.kt` | Integração real com o NewPipe Extractor. |
-| `android/app/src/main/kotlin/com/jampipe/app/MainActivity.kt` | Canal do Flutter e execução em segundo plano. |
+| `android/app/src/main/kotlin/com/jampipe/app/MainActivity.kt` | Tela do Flutter; usa o motor guardado no Application. |
+| `android/app/src/main/kotlin/com/jampipe/app/JamPipeApplication.kt` | Cria e guarda o motor do Flutter no processo. |
+| `android/app/src/main/kotlin/com/jampipe/app/NewPipeChannel.kt` | Canal do Flutter com o extrator nativo e controle de reprodução. |
+| `android/app/src/main/kotlin/com/jampipe/app/PlaybackService.kt` | Serviço em primeiro plano que mantém o vídeo tocando em segundo plano. |
+| `android/app/src/main/kotlin/com/jampipe/app/SettingsChannel.kt` | Guarda as preferências no SharedPreferences. |
 | `ios/` | Projeto iOS: nome JamPipe, bundle `com.jampipe.app` e ícones. |
 | `.github/workflows/release.yml` | Build e release automáticos no GitHub (APK + IPA). |
 | `pubspec.yaml` | Versão do app, dependências e nome. |
@@ -359,8 +376,8 @@ git push origin :refs/tags/v1.0.0
    - Emulador: `JamPipe-1.0.0-x86_64.apk`.
 2. Abra o arquivo no celular. O Android vai pedir permissão para instalar apps
    desconhecidos pelo navegador/gerenciador de arquivos. Ative e confirme.
-3. Abra o **JamPipe**. A primeira tela carrega a seção "Ao vivo"; use as categorias
-   ou a busca.
+3. Abra o **JamPipe**. A primeira tela carrega a aba "Ao vivo"; use as abas
+   (News, IT, Música, Geopolítica, Arte...) ou a busca.
 
 Por USB:
 
@@ -444,16 +461,22 @@ versão do JamPipe.
 | Job iOS falhou no build | Veja o log do job "IPA sem assinatura (iOS)" no GitHub Actions; ele roda em macOS com Xcode do runner. Baixe o artifact `JamPipe-x.y.z-ios` quando passar. |
 | `key.properties` foi commitado por engano | Remova do Git, troque as senhas e gere outro keystore; nunca deixe segredos no repositório. |
 
-## 10. Estado verificado nesta máquina (26/12/2026)
+## 10. Estado verificado nesta máquina (27/12/2026)
 
 - `flutter analyze`: sem problemas.
 - `flutter test`: 7 testes passaram (formatação de duração, visualizações e modelos).
+- Configurações: `SettingsChannel.kt` e a chamada de busca com idioma/região foram
+  compilados com `./gradlew compileDebugKotlin`. A busca real do extrator Dart com
+  `hl`/`gl` (por exemplo, `news 2025` em `en/US`) devolveu 20 vídeos e próxima
+  página. A tela de configurações, o botão e o salvamento no aparelho **não foram
+  vistos em aparelho físico**; o `AppDelegate.swift` do iOS não foi compilado
+  nesta máquina (sem Xcode).
 - `flutter build apk --debug` e `flutter build apk --release`: concluídos. O APK universal
   foi conferido com `aapt2` e `apksigner`: pacote `com.jampipe.app`, nome JamPipe,
   minSdk 24, targetSdk 36, ABIs arm64-v8a/armeabi-v7a/x86_64. Como não havia
   `android/key.properties`, ele saiu assinado com a chave de debug.
 - NewPipe Extractor v0.27.2 testado contra o YouTube real: a busca retornou 20 vídeos;
-  as seções Ao vivo, Games e Podcasts retornaram 15, 50 e 100 itens; a extração de
+  a busca paginada devolveu mais 20 na página seguinte; a extração de
   título, canal, descrição, relacionados e formatos funcionou. "Música" e
   "Filmes e séries" retornaram vazias e foram omitidas da tela inicial.
 - O HLS extraído foi aberto com `ffprobe` e `ffmpeg`: contém vídeo H.264 e áudio AAC,
@@ -464,8 +487,10 @@ versão do JamPipe.
   absoluto) e o APK saiu com o certificado de teste; a chave e o `key.properties`
   temporários foram removidos. Os APKs em `dist/` continuam assinados com debug.
 - Extrator do iOS (`lib/services/youtube_web.dart`) testado contra o YouTube real
-  nesta máquina Linux: a busca retornou 20 vídeos; as seções Ao vivo, Games e
-  Podcasts retornaram 15, 50 e 100 itens; a extração devolveu título, canal,
+  nesta máquina Linux: a busca retornou 20 vídeos; a busca paginada devolveu
+  mais 20 na página seguinte (token de continuação); as buscas por notícias,
+  tecnologia, música, geopolítica, arte, podcast e ao vivo devolveram 20 itens
+  cada; a extração devolveu título, canal,
   descrição, 20 relacionados e 1 formato MP4 progressivo 360p com URL direta.
 - O projeto iOS foi gerado (`flutter create --platforms=ios`), com bundle
   `com.jampipe.app`, nome JamPipe e ícones próprios nos tamanhos do AppIcon.

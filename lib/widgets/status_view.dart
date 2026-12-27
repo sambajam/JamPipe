@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/settings_controller.dart';
 import '../theme.dart';
 
 /// Mensagem de erro amigável com botão de tentar de novo.
@@ -9,14 +10,14 @@ class JamErrorView extends StatelessWidget {
     required this.title,
     required this.details,
     required this.onRetry,
-    this.retryLabel = 'Tentar novamente',
+    this.retryLabel,
     this.icon = Icons.cloud_off_rounded,
   });
 
   final String title;
   final String details;
   final VoidCallback onRetry;
-  final String retryLabel;
+  final String? retryLabel;
   final IconData icon;
 
   @override
@@ -63,7 +64,9 @@ class JamErrorView extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(retryLabel),
+                label: Text(
+                  retryLabel ?? SettingsController.instance.strings.retry,
+                ),
               ),
             ],
           ),

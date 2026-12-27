@@ -5,12 +5,21 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Mantém o vídeo (som) tocando com a tela apagada. -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Mantém a reprodução em segundo plano com o app fechado. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
         android:label="JamPipe"
-        android:name="${applicationName}"
+        android:name=".JamPipeApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

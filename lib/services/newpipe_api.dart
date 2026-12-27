@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../models/app_settings.dart';
 import '../models/video_detail.dart';
 import '../models/video_item.dart';
+import '../utils/app_strings.dart';
+import 'settings_controller.dart';
 import 'youtube_web.dart';
 
-/// Erro já explicado em português para mostrar na interface.
+/// Erro já explicado para mostrar na interface, no idioma escolhido.
 class JamPipeException implements Exception {
   const JamPipeException(this.title, this.details);
 
@@ -45,31 +48,77 @@ class NewPipeApi {
       }
       return HomeFeed.fromMap(map);
     } catch (error) {
-      throw _explain(error, 'Não foi possível carregar os vídeos');
+      throw _explain(error, currentStrings.errLoadVideosTitle);
     }
   }
 
   static Future<List<VideoItem>> search(String query) async {
+    final page = await searchPage(query);
+    return page.items;
+  }
+
+  /// Uma página de resultados da busca. Use [page] (o `nextPage` anterior)
+  /// para carregar mais vídeos da mesma busca.
+  static Future<HomeFeed> searchPage(
+    String query, {
+    String? page,
+    String? section,
+    ContentFilters? filters,
+  }) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return const <VideoItem>[];
+    if (trimmed.isEmpty) {
+      return HomeFeed(
+        section: section ?? '',
+        items: const <VideoItem>[],
+      );
+    }
+    final strings = currentStrings;
+    final active = filters ?? SettingsController.instance.filters;
+    final effectiveQuery = active.applyToQuery(trimmed, strings);
+    final language = active.requestLanguage(strings);
+    final region = active.region;
     try {
       final Map<String, dynamic> map;
       if (_useNativeChannel) {
         final result = await _channel.invokeMethod<Map<Object?, Object?>>(
           'search',
-          {'query': trimmed},
+          {
+            'query': effectiveQuery,
+            'page': page,
+            'language': language,
+            'region': region,
+          },
         );
         map = _toStringMap(result);
       } else {
-        map = await YoutubeWeb.search(trimmed);
+        map = await YoutubeWeb.search(
+          effectiveQuery,
+          continuation: page,
+          hl: language,
+          gl: region,
+        );
       }
-      return parseVideoItems(map['items']);
+      final feed = HomeFeed.fromMap(map);
+      return HomeFeed(
+        section: section ?? feed.section,
+        items: feed.items,
+        nextPage: feed.nextPage,
+      );
     } catch (error) {
-      throw _explain(error, 'Não foi possível buscar vídeos');
+      throw _explain(error, strings.errSearchVideosTitle);
     }
   }
 
+  /// Vídeos de uma categoria da tela inicial (mesma busca, com paginação).
+  static Future<HomeFeed> feed(
+    String query, {
+    String? page,
+    String? section,
+    ContentFilters? filters,
+  }) => searchPage(query, page: page, section: section, filters: filters);
+
   static Future<VideoDetail> extract(String url) async {
+    final strings = currentStrings;
     try {
       // A extração do vídeo usa sempre o extrator Dart, que tenta vários
       // clientes oficiais (ANDROID_VR, ANDROID, IOS, VISIONOS) e repete pelo
@@ -79,16 +128,16 @@ class NewPipeApi {
       final map = await YoutubeWeb.extract(url);
       final detail = VideoDetail.fromMap(map);
       if (detail.streams.isEmpty) {
-        throw const JamPipeException(
-          'Nenhum formato disponível',
-          'O JamPipe não encontrou um formato com vídeo e áudio para este conteúdo.',
+        throw JamPipeException(
+          strings.errNoFormatTitle,
+          strings.errNoFormatDetails,
         );
       }
       return detail;
     } on JamPipeException {
       rethrow;
     } catch (error) {
-      throw _explain(error, 'Não foi possível abrir este vídeo');
+      throw _explain(error, strings.errOpenVideoTitle);
     }
   }
 
@@ -100,18 +149,19 @@ class NewPipeApi {
   static JamPipeException _explain(Object error, String fallbackTitle) {
     if (error is JamPipeException) return error;
 
+    final strings = currentStrings;
+
     if (error is MissingPluginException) {
-      return const JamPipeException(
-        'Módulo nativo indisponível',
-        'O JamPipe não conseguiu acessar o módulo nativo do YouTube. '
-            'Reinstale o aplicativo e tente novamente.',
+      return JamPipeException(
+        strings.errModuleTitle,
+        strings.errModuleDetails,
       );
     }
 
     final raw = error is PlatformException
         ? (error.message ?? error.code)
         : error.toString();
-    final message = raw.trim().isEmpty ? 'Erro desconhecido.' : raw.trim();
+    final message = raw.trim().isEmpty ? strings.errUnknown : raw.trim();
     final lower = message.toLowerCase();
 
     if ((lower.contains('age') && lower.contains('restrict')) ||
@@ -119,10 +169,7 @@ class NewPipeApi {
         lower.contains('age-restricted') ||
         lower.contains('confirmar sua idade') ||
         lower.contains('confirme sua idade')) {
-      return const JamPipeException(
-        'Vídeo com restrição de idade',
-        'O YouTube exige login para este vídeo. O JamPipe não faz login nem usa sua conta.',
-      );
+      return JamPipeException(strings.errAgeTitle, strings.errAgeDetails);
     }
     if (lower.contains('sign in to confirm') ||
         lower.contains('not a bot') ||
@@ -134,19 +181,14 @@ class NewPipeApi {
         lower.contains('429') ||
         lower.contains('verificação') ||
         lower.contains('limite de solicitações')) {
-      return const JamPipeException(
-        'O YouTube pediu uma verificação',
-        'O YouTube bloqueou esta conexão neste momento. '
-            'Tente de novo em alguns minutos ou troque de rede (Wi-Fi ou dados móveis).',
-      );
+      return JamPipeException(strings.errBotTitle, strings.errBotDetails);
     }
     if (lower.contains('no streaming data') ||
         lower.contains('no video streams') ||
         lower.contains('no audio streams')) {
-      return const JamPipeException(
-        'Este vídeo não tem formato disponível',
-        'O JamPipe não encontrou um formato com vídeo e áudio para este conteúdo. '
-            'Tente outro vídeo.',
+      return JamPipeException(
+        strings.errNoStreamTitle,
+        strings.errNoStreamDetails,
       );
     }
     if (lower.contains('content not available') ||
@@ -154,15 +196,15 @@ class NewPipeApi {
         lower.contains('unavailable') ||
         lower.contains('private video') ||
         lower.contains('has been removed')) {
-      return const JamPipeException(
-        'Vídeo indisponível',
-        'O vídeo pode ser privado, ter sido removido ou não estar disponível na sua região.',
+      return JamPipeException(
+        strings.errUnavailableTitle,
+        strings.errUnavailableDetails,
       );
     }
     if (lower.contains('no kiosk found')) {
-      return const JamPipeException(
-        'Seção indisponível',
-        'O YouTube não oferece esta seção na sua região agora. Escolha outra categoria.',
+      return JamPipeException(
+        strings.errSectionTitle,
+        strings.errSectionDetails,
       );
     }
     if (lower.contains('timeout') ||
@@ -172,10 +214,7 @@ class NewPipeApi {
         lower.contains('network') ||
         lower.contains('socket') ||
         lower.contains('unknownhost')) {
-      return const JamPipeException(
-        'Sem conexão com o YouTube',
-        'Verifique sua internet e tente novamente.',
-      );
+      return JamPipeException(strings.errNetworkTitle, strings.errNetworkDetails);
     }
 
     return JamPipeException(fallbackTitle, message);

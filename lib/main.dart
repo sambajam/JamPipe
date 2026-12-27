@@ -2,10 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
+import 'services/settings_controller.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SettingsController.instance.load();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -26,11 +28,14 @@ class JamPipeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'JamPipe',
-      debugShowCheckedModeBanner: false,
-      theme: buildJamTheme(),
-      home: const HomeScreen(),
+    return SettingsScope(
+      controller: SettingsController.instance,
+      child: MaterialApp(
+        title: 'JamPipe',
+        debugShowCheckedModeBanner: false,
+        theme: buildJamTheme(),
+        home: const HomeScreen(),
+      ),
     );
   }
 }

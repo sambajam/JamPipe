@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/video_item.dart';
+import '../utils/app_strings.dart';
 
 /// Extrator do YouTube em Dart puro, usado no iOS e na extração do vídeo.
 ///
@@ -142,11 +143,6 @@ class YoutubeWeb {
       'EgdsaXZldGFikgEDCKEK',
       'Ao vivo',
     ],
-    'trending_gaming': <String>[
-      'UCOpNcN46UbXVtpKMrmU4Abg',
-      'Egh0cmVuZGluZw%3D%3D',
-      'Games',
-    ],
     'trending_podcasts_episodes': <String>[
       'FEpodcasts_destination',
       'qgcCCAM%3D',
@@ -154,7 +150,7 @@ class YoutubeWeb {
     ],
   };
 
-  /// Vídeos de uma seção do YouTube (ao vivo, games ou podcasts).
+  /// Vídeos de uma seção do YouTube (ao vivo ou podcasts).
   static Future<Map<String, dynamic>> home(String kioskId) async {
     final kiosk = _kiosks[kioskId] ?? _kiosks['live']!;
     final json = await _postJson(
@@ -180,20 +176,32 @@ class YoutubeWeb {
   }
 
   /// Busca somente vídeos, sem canais, playlists ou anúncios.
-  static Future<Map<String, dynamic>> search(String query) async {
+  ///
+  /// Com [continuation] (o `nextPage` da página anterior), carrega a próxima
+  /// página da mesma busca. O resultado traz `nextPage` para continuar.
+  static Future<Map<String, dynamic>> search(
+    String query, {
+    String? continuation,
+    String hl = 'pt',
+    String gl = 'BR',
+  }) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) {
+    final page = continuation?.trim() ?? '';
+    if (trimmed.isEmpty && page.isEmpty) {
       return <String, dynamic>{
         'query': '',
         'items': const <Map<String, dynamic>>[],
+        'nextPage': null,
       };
     }
 
     final json = await _postJson(
       'search',
-      _webContext(),
-      <String, dynamic>{'query': trimmed, 'params': 'EgIQAQ%3D%3D'},
-      _webHeaders(),
+      _webContext(hl: hl, gl: gl),
+      page.isNotEmpty
+          ? <String, dynamic>{'continuation': page}
+          : <String, dynamic>{'query': trimmed, 'params': 'EgIQAQ%3D%3D'},
+      _webHeaders(hl: hl),
     );
 
     final items = <VideoItem>[];
@@ -205,7 +213,17 @@ class YoutubeWeb {
     return <String, dynamic>{
       'query': trimmed,
       'items': items.map(_itemToMap).toList(growable: false),
+      'nextPage': _continuationToken(json),
     };
+  }
+
+  /// Primeiro marcador de continuação da resposta (próxima página).
+  static String? _continuationToken(Map<String, dynamic> json) {
+    for (final command in _collect(json, const <String>{'continuationCommand'})) {
+      final token = _text(command['token']).trim();
+      if (token.isNotEmpty) return token;
+    }
+    return null;
   }
 
   /// Extrai título, canal, descrição, formatos e vídeos relacionados.
@@ -299,7 +317,7 @@ class YoutubeWeb {
       'url': 'https://www.youtube.com/watch?v=$videoId',
       'title': _text(details['title']).trim().isNotEmpty
           ? _text(details['title']).trim()
-          : 'Vídeo sem título',
+          : currentStrings.untitledVideo,
       'uploader': _text(details['author']).trim(),
       'views': int.tryParse(_text(details['viewCount'])) ?? 0,
       'duration': int.tryParse(_text(details['lengthSeconds'])) ?? 0,
@@ -477,7 +495,7 @@ class YoutubeWeb {
 
     return VideoItem(
       url: 'https://www.youtube.com/watch?v=$id',
-      title: title.isEmpty ? 'Vídeo sem título' : title,
+      title: title.isEmpty ? currentStrings.untitledVideo : title,
       uploader: uploader,
       thumbnail:
           _bestThumbnail(renderer['thumbnail']) ??
@@ -573,7 +591,7 @@ class YoutubeWeb {
 
     return VideoItem(
       url: 'https://www.youtube.com/watch?v=$id',
-      title: title.isEmpty ? 'Vídeo sem título' : title,
+      title: title.isEmpty ? currentStrings.untitledVideo : title,
       uploader: uploader,
       thumbnail: image ?? 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
       durationSeconds: duration,
@@ -709,10 +727,13 @@ class YoutubeWeb {
   // Comunicação com o YouTube
   // ---------------------------------------------------------------------------
 
-  static Map<String, dynamic> _webContext() => <String, dynamic>{
+  static Map<String, dynamic> _webContext({
+    String hl = 'pt',
+    String gl = 'BR',
+  }) => <String, dynamic>{
     'client': <String, dynamic>{
-      'hl': 'pt',
-      'gl': 'BR',
+      'hl': hl,
+      'gl': gl,
       'clientName': 'WEB',
       'clientVersion': _webClientVersion,
       'originalUrl': 'https://www.youtube.com',
@@ -726,13 +747,25 @@ class YoutubeWeb {
     'user': <String, dynamic>{'lockedSafetyMode': false},
   };
 
-  static Map<String, String> _webHeaders() => <String, String>{
+  static Map<String, String> _webHeaders({String hl = 'pt'}) => <String, String>{
     'User-Agent': _webUserAgent,
     'X-Youtube-Client-Name': '1',
     'X-Youtube-Client-Version': _webClientVersion,
     'Origin': 'https://www.youtube.com',
     'Referer': 'https://www.youtube.com/',
+    'Accept-Language': _acceptLanguage(hl),
   };
+
+  static String _acceptLanguage(String hl) {
+    switch (hl) {
+      case 'pt':
+        return 'pt-BR,pt;q=0.9';
+      case 'en':
+        return 'en-US,en;q=0.9';
+      default:
+        return '$hl;q=0.9';
+    }
+  }
 
   /// Abre a conexão somente com endereços IPv4 (sem IPv6).
   ///
@@ -781,7 +814,9 @@ class YoutubeWeb {
           .postUrl(uri)
           .timeout(const Duration(seconds: 25));
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.acceptLanguageHeader, 'pt-BR,pt;q=0.9');
+      final acceptLanguage =
+          headers['Accept-Language'] ?? 'pt-BR,pt;q=0.9';
+      request.headers.set(HttpHeaders.acceptLanguageHeader, acceptLanguage);
       headers.forEach((name, value) => request.headers.set(name, value));
       request.add(utf8.encode(jsonEncode(<String, dynamic>{
         'context': context,

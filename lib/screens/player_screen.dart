@@ -8,6 +8,7 @@ import '../models/video_detail.dart';
 import '../models/video_item.dart';
 import '../services/newpipe_api.dart';
 import '../theme.dart';
+import '../utils/app_strings.dart';
 import '../utils/formatters.dart';
 import '../widgets/jam_logo.dart';
 import '../widgets/status_view.dart';
@@ -47,7 +48,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     'com.jampipe.app/newpipe',
   );
 
-  /// Mantém a CPU ligada enquanto o vídeo toca, para continuar com a tela apagada.
+  /// Mantém a CPU ligada e o app em primeiro plano enquanto o vídeo toca:
+  /// continua com a tela apagada e com o app fechado (segundo plano).
   void _syncAwake(VideoPlayerController controller) {
     if (_controller != controller) return;
     final playing = controller.value.isPlaying;
@@ -177,8 +179,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await controller.dispose();
       if (!mounted || request != _playerRequest) return false;
       setState(() {
-        _playbackError =
-            'O formato ${option.label} não respondeu. Tente outra qualidade.';
+        _playbackError = currentStrings.playbackFormatError(option.label);
         _initializingPlayer = false;
       });
       return false;
@@ -297,7 +298,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const CircularProgressIndicator(),
                   const SizedBox(height: 12),
                   Text(
-                    'Preparando o vídeo...',
+                    currentStrings.playerPreparing,
                     style: TextStyle(
                       fontSize: 12.5,
                       color: Colors.white.withValues(alpha: 0.65),
@@ -324,9 +325,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Buscando as qualidades disponíveis com o NewPipe Extractor.',
-                style: TextStyle(fontSize: 13, color: JamColors.muted),
+              Text(
+                currentStrings.playerSearchingQualities,
+                style: const TextStyle(fontSize: 13, color: JamColors.muted),
               ),
             ],
           ),
@@ -419,35 +420,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ],
               if (detail.related.isNotEmpty) ...[
                 const SizedBox(height: 22),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.play_circle_outline_rounded,
-                        size: 19,
-                        color: JamColors.primary,
+                                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.play_circle_outline_rounded,
+                            size: 19,
+                            color: JamColors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            currentStrings.upNext,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Próximos vídeos',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
                 for (final item in detail.related.take(12))
                   VideoCard(video: item, onTap: () => _openRelated(item)),
               ],
-              const Padding(
-                padding: EdgeInsets.fromLTRB(24, 20, 24, 0),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
                 child: Text(
-                  'Reprodução direta, sem anúncios. O JamPipe não faz login nem rastreia você.',
+                  currentStrings.playerFooter,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11.5, color: JamColors.muted),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: JamColors.muted,
+                  ),
                 ),
               ),
             ],
@@ -487,7 +491,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (playerValue.hasError) {
                   return _buildPlaybackErrorOverlay(
                     playerValue.errorDescription ??
-                        'A reprodução foi interrompida.',
+                        currentStrings.playbackInterrupted,
                   );
                 }
                 return _buildControls(controller, playerValue, fullscreen);
@@ -502,7 +506,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               top: padding.top + 8,
               left: padding.left + 8,
               child: IconButton(
-                tooltip: 'Sair da tela cheia',
+                tooltip: currentStrings.exitFullscreen,
                 onPressed: () => _setFullscreen(false),
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.black.withValues(alpha: 0.55),
@@ -529,10 +533,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               size: 28,
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Não foi possível reproduzir',
+            Text(
+              currentStrings.cannotPlay,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 3),
             ConstrainedBox(
@@ -564,7 +571,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
               icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Tentar novamente'),
+              label: Text(currentStrings.retry),
             ),
           ],
         ),
@@ -631,7 +638,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: playerValue.isPlaying ? 'Pausar' : 'Reproduzir',
+                    tooltip: playerValue.isPlaying
+                        ? currentStrings.pause
+                        : currentStrings.play,
                     onPressed: () => _togglePlay(controller),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -703,7 +712,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: fullscreen ? 'Sair da tela cheia' : 'Tela cheia',
+                    tooltip: fullscreen
+                        ? currentStrings.exitFullscreen
+                        : currentStrings.fullscreen,
                     onPressed: () => _setFullscreen(!fullscreen),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -757,9 +768,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'CANAL',
-                  style: TextStyle(
+                Text(
+                  currentStrings.channelLabel,
+                  style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.1,
@@ -768,7 +779,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  name.isEmpty ? 'Canal desconhecido' : name,
+                  name.isEmpty ? currentStrings.unknownChannel : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -796,17 +807,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.high_quality_rounded,
                 size: 18,
                 color: JamColors.primary,
               ),
-              SizedBox(width: 7),
+              const SizedBox(width: 7),
               Text(
-                'Qualidade',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                currentStrings.qualityLabel,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),
@@ -898,7 +912,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
                 child: Text(
-                  _descriptionExpanded ? 'Mostrar menos' : 'Mostrar mais',
+                  _descriptionExpanded
+                      ? currentStrings.showLess
+                      : currentStrings.showMore,
                 ),
               ),
             ),
