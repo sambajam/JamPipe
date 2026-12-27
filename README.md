@@ -13,6 +13,12 @@ YouTube.
 > assinado**: para instalar num iPhone comum ele precisa ser reassinado depois
 > (veja a seção 6.1). O código também não tem anúncios, SDK de propaganda ou
 > paywall. A licença é GPLv3 por causa do NewPipe Extractor.
+>
+> **Onde baixar o `.ipa`:** abra **Releases** no GitHub e baixe
+> `JamPipe-1.0.0-unsigned.ipa`. O artifact `JamPipe-1.0.0-ios` do Actions é um
+> `.zip` que contém esse mesmo `.ipa` (o GitHub sempre entrega artifacts em
+> `.zip`). O workflow cria ou atualiza a Release tanto no push de tag quanto no
+> **Run workflow** manual.
 
 ## O que o app faz
 
@@ -27,17 +33,19 @@ YouTube.
 ### Limites desta versão
 
 - Não baixa vídeos para o celular.
-- Não continua tocando em segundo plano nem em janela flutuante.
+- Não toca em janela flutuante. No Android e no iPhone o áudio e o vídeo continuam tocando em segundo plano, com a tela apagada (o vídeo pausa se o sistema encerrar o app).
 - Não faz login, não acessa inscrições e não salva histórico/favoritos.
 - Não abre links do YouTube recebidos de outros apps.
-- Se o YouTube bloquear o pedido ("confirme que você não é um robô"), o app mostra
-  um aviso. Tente de novo alguns minutos depois ou use outra rede.
+- Se o YouTube bloquear o pedido ("confirme que você não é um robô"), o app
+  mostra um aviso. Tente de novo alguns minutos depois ou troque de rede
+  (Wi-Fi ou dados móveis).
 - Na extração testada, o YouTube entregou apenas HLS adaptativo (um único formato
   com várias qualidades internas). Nesse caso a qualidade é automática e a seção
   "Qualidade" não aparece. Se o Extractor devolver MP4/WebM progressivos, eles
   aparecem na seção "Qualidade".
-- No iOS, o vídeo é extraído como MP4 progressivo (isso deu 360p nos testes); a
-  qualidade pode ser menor que no Android, que recebe HLS adaptativo.
+- No iOS, o vídeo é extraído como MP4 progressivo 360p (clientes ANDROID_VR ou
+  ANDROID) ou HLS adaptativo (clientes IOS ou VISIONOS); a qualidade pode ser
+  menor que no Android, que recebe HLS adaptativo.
 
 ## Como funciona
 
@@ -60,9 +68,12 @@ Flutter (Dart) ── HTTPS (InnerTube) ──► YouTube ──► MP4/HLS dire
 
 - **Interface:** Flutter 3.50.4 / Dart 3.14.4, pacote `material_ui` e `video_player`.
 - **Extração no Android:** `com.github.teamnewpipe:NewPipeExtractor:v0.27.2` (JitPack).
-- **Extração no iOS:** `lib/services/youtube_web.dart` faz em Dart as mesmas
-  chamadas internas do YouTube que o NewPipe usa (InnerTube): busca e seções com o
-  cliente WEB, vídeo com o cliente de óculos VR. Não há servidor do JamPipe.
+- **Extração do vídeo:** `lib/services/youtube_web.dart` faz em Dart as mesmas
+  chamadas internas do YouTube que o NewPipe usa (InnerTube). A busca e as seções
+  usam o cliente WEB (Android) ou o NewPipe nativo (lista no Android); o vídeo
+  tenta os clientes ANDROID_VR, ANDROID, IOS e VISIONOS, primeiro pela rede do
+  aparelho e depois só por IPv4 (o bloqueio de robô costuma valer só para um
+  endereço ou família de endereços). Não há servidor do JamPipe.
 - **Player:** ExoPlayer no Android e AVPlayer no iOS, por meio do `video_player`.
   O vídeo toca direto na URL extraída; nada passa por um servidor do JamPipe.
 - **Comunicação no Android:** `MethodChannel("com.jampipe.app/newpipe")` com os
@@ -283,13 +294,16 @@ version: 1.0.0+1
 
 O número depois do `+` nunca pode diminuir nem repetir.
 
-### 5.2 Testar o workflow sem publicar release
+### 5.2 Testar o workflow sem publicar uma tag
 
 1. Envie o código para a branch `main`.
 2. Abra **Actions → JamPipe Release (APK + IPA) → Run workflow → Run workflow**.
-3. Ao terminar, baixe os artifacts `JamPipe-1.0.0-android` (APKs) e
-   `JamPipe-1.0.0-ios` (IPA sem assinatura) na página do run.
-4. Esse caminho manual **não cria Release**; só testa o build.
+3. Ao terminar, o workflow cria (ou atualiza) a Release `JamPipe v1.0.0` com os
+   APKs e o `JamPipe-1.0.0-unsigned.ipa`. Baixe o `.ipa` direto em **Releases**.
+   Os artifacts `JamPipe-1.0.0-android` e `JamPipe-1.0.0-ios` também ficam na
+   página do run; o artifact `-ios` é um `.zip` que contém o `.ipa`.
+4. Esse caminho manual também cria a tag `v1.0.0` no GitHub (a mesma que uma
+   tag enviada por `git push`).
 
 ### 5.3 Publicar uma versão (tag)
 
@@ -423,7 +437,8 @@ versão do JamPipe.
 | Vídeo não toca em uma qualidade | Escolha outra qualidade na seção "Qualidade"; o app também tenta a próxima automaticamente. |
 | `flutter doctor` reclama do Android | Aceite as licenças com `flutter doctor --android-licenses` e confira `ANDROID_HOME`. |
 | Workflow falha em "Validar versão" | A tag precisa ser `v` + a versão antes do `+` no `pubspec.yaml`. Corrija e envie a tag de novo. |
-| Workflow não criou Release | Ele só cria release para push de tag `vX.Y.Z`. `workflow_dispatch` gera apenas artifact. |
+| Workflow não criou Release | Ele cria/atualiza a Release no push de tag `vX.Y.Z` e também no `workflow_dispatch`. Confira em **Releases**; se falhar, veja o log do passo "Publicar GitHub Release". |
+| Onde está o IPA | Em **Releases**, arquivo `JamPipe-1.0.0-unsigned.ipa`. O artifact `JamPipe-x.y.z-ios` do Actions é um `.zip` com esse `.ipa` dentro. |
 | APK não instala por cima do antigo | Assinaturas diferentes. Use sempre a chave fixa ou desinstale uma vez. |
 | IPA não instala no iPhone | É normal: o IPA é sem assinatura. Reassine com Sideloadly/AltStore ou use TrollStore/jailbreak (seção 6.1). |
 | Job iOS falhou no build | Veja o log do job "IPA sem assinatura (iOS)" no GitHub Actions; ele roda em macOS com Xcode do runner. Baixe o artifact `JamPipe-x.y.z-ios` quando passar. |
@@ -460,6 +475,16 @@ versão do JamPipe.
   versão foi simulado localmente (tag certa passa, tag errada falha). Ele só será
   executado de verdade depois que você enviar o repositório e criar uma tag (ou
   rodar manualmente em Actions).
+- **27/12/2026 — extração do vídeo com vários clientes:** o extrator Dart foi
+  testado contra o YouTube real com os clientes ANDROID_VR (1.60.19), ANDROID
+  (21.26.364), IOS (21.26.4) e VISIONOS (1.02). Todos devolveram `OK`; ANDROID_VR
+  e ANDROID deram MP4 360p (itag 18) e a URL do MP4 respondeu `206` (o vídeo
+  toca); IOS e VISIONOS deram HLS e o manifesto + variante + segmento
+  responderam `200`. A conexão forçada só por IPv4 (usada quando o IPv6 leva o
+  bloqueio "confirme que você não é um robô") foi testada com `HttpClient` em
+  Dart e devolveu `200` no player. A ordenação de clientes, o IPv4 e o teste em
+  iPhone/Android físico ainda precisam ser conferidos por você depois do próximo
+  build.
 
 ## 11. Licença e créditos
 

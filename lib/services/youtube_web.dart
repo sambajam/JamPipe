@@ -4,24 +4,135 @@ import 'dart:io';
 
 import '../models/video_item.dart';
 
-/// Extrator do YouTube em Dart puro, usado no iOS.
+/// Extrator do YouTube em Dart puro, usado no iOS e na extração do vídeo.
 ///
-/// O NewPipe Extractor é feito em Kotlin (JVM) e só roda no Android. No iOS,
-/// o JamPipe fala direto com a mesma API interna do YouTube que o NewPipe usa
-/// (InnerTube): busca e seções com o cliente WEB e vídeo com o cliente de
-/// óculos VR, que entrega MP4 progressivo (vídeo + áudio) e, quando existe,
-/// a playlist HLS que o player nativo do iPhone toca direto.
+/// O NewPipe Extractor é feito em Kotlin (JVM) e só roda no Android. O JamPipe
+/// fala direto com a mesma API interna do YouTube que o NewPipe usa
+/// (InnerTube): busca e seções com o cliente WEB e vídeo com vários clientes
+/// oficiais (ANDROID_VR, ANDROID, IOS, VISIONOS), que entregam MP4 progressivo
+/// (vídeo + áudio) ou a playlist HLS que o player nativo toca direto.
+/// Família de endereços de rede usada para falar com o YouTube.
+///
+/// No celular o bloqueio "confirme que você não é um robô" costuma valer só
+/// para uma família (muitas vezes o IPv6). Por isso o JamPipe repete o pedido
+/// pelo IPv4 quando leva esse bloqueio.
+enum _IpFamily { any, ipv4 }
+
+class _HttpStatusException implements Exception {
+  const _HttpStatusException(this.statusCode, this.message);
+
+  final int statusCode;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Um cliente do aplicativo oficial do YouTube (InnerTube) usado na extração.
+class _InnerTubeClient {
+  const _InnerTubeClient({
+    required this.id,
+    required this.number,
+    required this.version,
+    required this.userAgent,
+    required this.client,
+  });
+
+  final String id;
+  final int number;
+  final String version;
+  final String userAgent;
+  final Map<String, Object> client;
+
+  Map<String, dynamic> context() => <String, dynamic>{
+    'client': <String, dynamic>{...client, 'hl': 'pt', 'gl': 'BR'},
+  };
+
+  Map<String, String> headers() => <String, String>{
+    'User-Agent': userAgent,
+    'X-Youtube-Client-Name': '$number',
+    'X-Youtube-Client-Version': version,
+    'Origin': 'https://www.youtube.com',
+  };
+}
+
 class YoutubeWeb {
   const YoutubeWeb._();
 
   static const String _webUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0';
   static const String _webClientVersion = '2.20260805.01.00';
-  static const String _vrClientName = 'ANDROID_VR';
-  static const String _vrClientVersion = '1.60.19';
-  static const String _vrUserAgent =
-      'com.google.android.apps.youtube.vr.oculus/1.60.19 '
-      '(Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220605.009.A1) gzip';
+
+  /// Clientes tentados na extração do vídeo, em ordem.
+  ///
+  /// ANDROID_VR e ANDROID devolvem MP4 progressivo (360p, itag 18). IOS e
+  /// VISIONOS devolvem HLS adaptativo. Se um deles receber o bloqueio de robô
+  /// ou uma resposta de erro, o JamPipe tenta o próximo.
+  static const List<_InnerTubeClient> _playerClients = <_InnerTubeClient>[
+    _InnerTubeClient(
+      id: 'ANDROID_VR',
+      number: 28,
+      version: '1.60.19',
+      userAgent:
+          'com.google.android.apps.youtube.vr.oculus/1.60.19 '
+          '(Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220605.009.A1) gzip',
+      client: <String, Object>{
+        'clientName': 'ANDROID_VR',
+        'clientVersion': '1.60.19',
+        'androidSdkVersion': 32,
+        'deviceMake': 'Oculus',
+        'deviceModel': 'Quest 3',
+        'osName': 'Android',
+        'osVersion': '12',
+      },
+    ),
+    _InnerTubeClient(
+      id: 'ANDROID',
+      number: 3,
+      version: '21.26.364',
+      userAgent:
+          'com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip',
+      client: <String, Object>{
+        'clientName': 'ANDROID',
+        'clientVersion': '21.26.364',
+        'androidSdkVersion': 30,
+        'osName': 'Android',
+        'osVersion': '11',
+      },
+    ),
+    _InnerTubeClient(
+      id: 'IOS',
+      number: 5,
+      version: '21.26.4',
+      userAgent:
+          'com.google.ios.youtube/21.26.4 '
+          '(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+      client: <String, Object>{
+        'clientName': 'IOS',
+        'clientVersion': '21.26.4',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+      },
+    ),
+    _InnerTubeClient(
+      id: 'VISIONOS',
+      number: 101,
+      version: '1.02',
+      userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) '
+          'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      client: <String, Object>{
+        'clientName': 'VISIONOS',
+        'clientVersion': '1.02',
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
+        'osName': 'visionOS',
+        'osVersion': '26.5.23O471',
+      },
+    ),
+  ];
 
   /// kioskId -> [browseId, params, nome da seção].
   /// São os mesmos identificadores públicos usados pelo NewPipe Extractor.
@@ -104,25 +215,7 @@ class YoutubeWeb {
       throw Exception('Link do vídeo inválido.');
     }
 
-    final player = await _postJson(
-      'player',
-      _vrContext(),
-      <String, dynamic>{
-        'videoId': videoId,
-        'contentCheckOk': true,
-        'racyCheckOk': true,
-      },
-      _vrHeaders(),
-    );
-
-    final playability = _map(player['playabilityStatus']);
-    final state = _text(playability['status']);
-    if (state != 'OK') {
-      final reason = _text(playability['reason']).trim();
-      throw Exception(
-        reason.isNotEmpty ? reason : 'Este vídeo não está disponível ($state).',
-      );
-    }
+    final player = await _fetchPlayer(videoId);
 
     final details = _map(player['videoDetails']);
     final streaming = _map(player['streamingData']);
@@ -218,6 +311,93 @@ class YoutubeWeb {
       'streams': streams,
       'related': related.map(_itemToMap).toList(growable: false),
     };
+  }
+
+  /// Pede os dados do vídeo ao YouTube, tentando vários clientes oficiais.
+  ///
+  /// Para cada cliente, tenta primeiro a rede do aparelho e depois só IPv4.
+  /// Assim o bloqueio "confirme que você não é um robô" (que costuma valer só
+  /// para um endereço ou família) não impede o vídeo de abrir.
+  static Future<Map<String, dynamic>> _fetchPlayer(String videoId) async {
+    final body = <String, dynamic>{
+      'videoId': videoId,
+      'contentCheckOk': true,
+      'racyCheckOk': true,
+    };
+    var botBlocked = false;
+    var emptyOk = false;
+    Object? hardError;
+    Object? lastError;
+
+    for (final client in _playerClients) {
+      for (final family in const <_IpFamily>[_IpFamily.any, _IpFamily.ipv4]) {
+        final Map<String, dynamic> player;
+        try {
+          player = await _postJson(
+            'player',
+            client.context(),
+            body,
+            client.headers(),
+            family: family,
+          );
+        } on _HttpStatusException catch (error) {
+          lastError = Exception(error.message);
+          continue;
+        } catch (error) {
+          if (family == _IpFamily.ipv4) {
+            // Sem rota IPv4 (por exemplo, rede só IPv6): tenta o próximo
+            // cliente pela rede normal.
+            lastError = error;
+            continue;
+          }
+          rethrow;
+        }
+
+        final playability = _map(player['playabilityStatus']);
+        final state = _text(playability['status']);
+        final reason = _text(playability['reason']).trim();
+        final streaming = _map(player['streamingData']);
+
+        if (state == 'OK') {
+          if (streaming.isNotEmpty) return player;
+          emptyOk = true;
+          continue;
+        }
+        if (_isBotCheck(reason)) {
+          botBlocked = true;
+          continue;
+        }
+        // Vídeo indisponível, com idade, privado etc.: guarda o motivo e
+        // tenta outro cliente, porque alguns recusam vídeos infantis.
+        hardError ??= Exception(
+          reason.isNotEmpty
+              ? reason
+              : 'Este vídeo não está disponível ($state).',
+        );
+      }
+    }
+
+    if (botBlocked) {
+      throw Exception(
+        'O YouTube pediu uma verificação para esta conexão '
+        '(confirme que você não é um robô).',
+      );
+    }
+    if (hardError != null) throw hardError;
+    if (emptyOk) throw Exception('No streaming data found for this video.');
+    throw lastError ??
+        Exception('Não foi possível falar com o YouTube agora.');
+  }
+
+  /// O YouTube respondeu com o bloqueio "confirme que você não é um robô".
+  static bool _isBotCheck(String reason) {
+    final lower = reason.toLowerCase();
+    return lower.contains('not a bot') ||
+        lower.contains('não é um bot') ||
+        lower.contains('nao e um bot') ||
+        lower.contains('robô') ||
+        lower.contains('robo') ||
+        lower.contains('captcha');
   }
 
   /// Próximos vídeos (relacionados), sem bloquear a reprodução se falhar.
@@ -554,35 +734,45 @@ class YoutubeWeb {
     'Referer': 'https://www.youtube.com/',
   };
 
-  static Map<String, dynamic> _vrContext() => <String, dynamic>{
-    'client': <String, dynamic>{
-      'clientName': _vrClientName,
-      'clientVersion': _vrClientVersion,
-      'androidSdkVersion': 32,
-      'deviceMake': 'Oculus',
-      'deviceModel': 'Quest 3',
-      'osName': 'Android',
-      'osVersion': '12',
-      'hl': 'pt',
-      'gl': 'BR',
-    },
-  };
-
-  static Map<String, String> _vrHeaders() => <String, String>{
-    'User-Agent': _vrUserAgent,
-    'X-Youtube-Client-Name': '28',
-    'X-Youtube-Client-Version': _vrClientVersion,
-    'Origin': 'https://www.youtube.com',
-  };
+  /// Abre a conexão somente com endereços IPv4 (sem IPv6).
+  ///
+  /// O `connectionFactory` do `HttpClient` não faz o TLS sozinho: a conexão
+  /// segura (HTTPS) é feita aqui, com o nome do servidor para o SNI e para a
+  /// validação do certificado.
+  static Future<ConnectionTask<Socket>> _ipv4ConnectionFactory(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
+    final addresses = await InternetAddress.lookup(
+      uri.host,
+      type: InternetAddressType.IPv4,
+    );
+    if (addresses.isEmpty) {
+      throw SocketException('Sem endereço IPv4 para ${uri.host}');
+    }
+    final raw = await Socket.startConnect(addresses.first, uri.port);
+    if (uri.scheme != 'https') {
+      return ConnectionTask.fromSocket(raw.socket, raw.cancel);
+    }
+    final secure = raw.socket.then<Socket>(
+      (socket) => SecureSocket.secure(socket, host: uri.host),
+    );
+    return ConnectionTask.fromSocket<Socket>(secure, raw.cancel);
+  }
 
   static Future<Map<String, dynamic>> _postJson(
     String endpoint,
     Map<String, dynamic> context,
     Map<String, dynamic> body,
-    Map<String, String> headers,
-  ) async {
+    Map<String, String> headers, {
+    _IpFamily family = _IpFamily.any,
+  }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
+    if (family == _IpFamily.ipv4) {
+      client.connectionFactory = _ipv4ConnectionFactory;
+    }
     try {
       final uri = Uri.parse(
         'https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false',
@@ -607,12 +797,16 @@ class YoutubeWeb {
           .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 429) {
-        throw Exception(
+        throw const _HttpStatusException(
+          429,
           'O YouTube pediu uma verificação (limite de solicitações).',
         );
       }
       if (response.statusCode != 200) {
-        throw Exception('O YouTube respondeu com erro ${response.statusCode}.');
+        throw _HttpStatusException(
+          response.statusCode,
+          'O YouTube respondeu com erro ${response.statusCode}.',
+        );
       }
       final decoded = jsonDecode(raw);
       if (decoded is! Map) {

@@ -71,8 +71,10 @@ class NewPipeApi {
 
   static Future<VideoDetail> extract(String url) async {
     try {
-      // A extração do vídeo usa sempre o extrator Dart (cliente ANDROID_VR).
-      // O cliente padrão do NewPipe Extractor no Android passou a pedir login
+      // A extração do vídeo usa sempre o extrator Dart, que tenta vários
+      // clientes oficiais (ANDROID_VR, ANDROID, IOS, VISIONOS) e repete pelo
+      // IPv4 quando leva o bloqueio "confirme que você não é um robô".
+      // O cliente padrão do NewPipe Extractor no Android pedia login
       // ("Sign in to confirm you're not a bot"), então ele não é usado aqui.
       final map = await YoutubeWeb.extract(url);
       final detail = VideoDetail.fromMap(map);
@@ -112,15 +114,30 @@ class NewPipeApi {
     final message = raw.trim().isEmpty ? 'Erro desconhecido.' : raw.trim();
     final lower = message.toLowerCase();
 
+    if ((lower.contains('age') && lower.contains('restrict')) ||
+        lower.contains('confirm your age') ||
+        lower.contains('age-restricted') ||
+        lower.contains('confirmar sua idade') ||
+        lower.contains('confirme sua idade')) {
+      return const JamPipeException(
+        'Vídeo com restrição de idade',
+        'O YouTube exige login para este vídeo. O JamPipe não faz login nem usa sua conta.',
+      );
+    }
     if (lower.contains('sign in to confirm') ||
         lower.contains('not a bot') ||
+        lower.contains('não é um bot') ||
+        lower.contains('nao e um bot') ||
+        lower.contains('robô') ||
+        lower.contains('robo') ||
         lower.contains('captcha') ||
         lower.contains('429') ||
-        lower.contains('verificação')) {
+        lower.contains('verificação') ||
+        lower.contains('limite de solicitações')) {
       return const JamPipeException(
         'O YouTube pediu uma verificação',
-        'O YouTube bloqueou esta solicitação neste momento. '
-            'Tente novamente em alguns minutos ou use outra rede.',
+        'O YouTube bloqueou esta conexão neste momento. '
+            'Tente de novo em alguns minutos ou troque de rede (Wi-Fi ou dados móveis).',
       );
     }
     if (lower.contains('no streaming data') ||
@@ -130,14 +147,6 @@ class NewPipeApi {
         'Este vídeo não tem formato disponível',
         'O JamPipe não encontrou um formato com vídeo e áudio para este conteúdo. '
             'Tente outro vídeo.',
-      );
-    }
-    if ((lower.contains('age') && lower.contains('restrict')) ||
-        lower.contains('confirm your age') ||
-        lower.contains('age-restricted')) {
-      return const JamPipeException(
-        'Vídeo com restrição de idade',
-        'O YouTube exige login para este vídeo. O JamPipe não faz login nem usa sua conta.',
       );
     }
     if (lower.contains('content not available') ||
