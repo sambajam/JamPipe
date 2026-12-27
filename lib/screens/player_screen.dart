@@ -602,7 +602,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         detail != null && detail.durationSeconds < 0 && !hasDuration;
     final timeLabel = hasDuration
         ? '${formatClock(shownPosition)} / ${formatClock(duration)}'
-        : (isLiveLabel ? 'AO VIVO' : formatClock(shownPosition));
+        : (isLiveLabel
+              ? currentStrings.liveBadge
+              : formatClock(shownPosition));
 
     return Stack(
       fit: StackFit.expand,

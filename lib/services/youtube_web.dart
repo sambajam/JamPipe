@@ -303,6 +303,14 @@ class YoutubeWeb {
       throw Exception('No streaming data found for this video.');
     }
 
+    // Transmissão ao vivo: o YouTube manda lengthSeconds = 0 e isLive = true.
+    // O app mostra "AO VIVO" quando a duração é negativa.
+    final rawDuration = int.tryParse(_text(details['lengthSeconds'])) ?? 0;
+    final live =
+        details['isLive'] == true ||
+        (details['isLiveContent'] == true && rawDuration <= 0);
+    final duration = live && rawDuration <= 0 ? -1 : rawDuration;
+
     final related = await _related(videoId);
     final microformat = _map(
       _map(player['microformat'])['playerMicroformatRenderer'],
@@ -320,7 +328,7 @@ class YoutubeWeb {
           : currentStrings.untitledVideo,
       'uploader': _text(details['author']).trim(),
       'views': int.tryParse(_text(details['viewCount'])) ?? 0,
-      'duration': int.tryParse(_text(details['lengthSeconds'])) ?? 0,
+      'duration': duration,
       'uploadDate': uploadDate,
       'description': _text(details['shortDescription']),
       'thumbnail':
@@ -374,10 +382,14 @@ class YoutubeWeb {
         final playability = _map(player['playabilityStatus']);
         final state = _text(playability['status']);
         final reason = _text(playability['reason']).trim();
-        final streaming = _map(player['streamingData']);
 
         if (state == 'OK') {
-          if (streaming.isNotEmpty) return player;
+          // Só aceita a resposta se ela trouxer um formato que o player toca.
+          // Em transmissões ao vivo, por exemplo, o cliente IOS devolve só
+          // adaptiveFormats sem URL (ou sem HLS), e o app antes ficava com
+          // esse cliente e mostrava "sem formato disponível". Nesse caso
+          // tenta o próximo cliente, que pode entregar o HLS.
+          if (_hasUsableStreams(_map(player['streamingData']))) return player;
           emptyOk = true;
           continue;
         }
@@ -405,6 +417,24 @@ class YoutubeWeb {
     if (emptyOk) throw Exception('No streaming data found for this video.');
     throw lastError ??
         Exception('Não foi possível falar com o YouTube agora.');
+  }
+
+  /// A resposta tem HLS ou algum MP4 progressivo com URL.
+  static bool _hasUsableStreams(Map<String, dynamic> streaming) {
+    final hls = streaming['hlsManifestUrl'];
+    if (hls is String && hls.trim().isNotEmpty) return true;
+    final formats = streaming['formats'];
+    if (formats is List) {
+      for (final raw in formats) {
+        final format = _map(raw);
+        final url = format['url'];
+        final mime = _text(format['mimeType']);
+        if (url is String && url.trim().isNotEmpty && !mime.startsWith('audio/')) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// O YouTube respondeu com o bloqueio "confirme que você não é um robô".

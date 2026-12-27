@@ -195,7 +195,11 @@ class NewPipeApi {
         lower.contains('not available') ||
         lower.contains('unavailable') ||
         lower.contains('private video') ||
-        lower.contains('has been removed')) {
+        lower.contains('has been removed') ||
+        lower.contains('em seu país') ||
+        lower.contains('in your country') ||
+        lower.contains('país pelo usuário') ||
+        lower.contains('country by the user')) {
       return JamPipeException(
         strings.errUnavailableTitle,
         strings.errUnavailableDetails,
