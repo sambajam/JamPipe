@@ -35,7 +35,7 @@ mesma API do YouTube.
 ### Limites desta versão
 
 - Não baixa vídeos para o celular.
-- Não toca em janela flutuante. No Android o áudio continua tocando em segundo plano com a tela apagada e depois de sair do app: um serviço em primeiro plano mostra "Tocando em segundo plano" e o motor do Flutter fica guardado no processo. No iPhone o áudio continua em segundo plano e com a tela apagada (`UIBackgroundModes audio`). Se o sistema forçar o encerramento do app, o vídeo pausa.
+- Não toca em janela flutuante. O áudio continua tocando em segundo plano: com a tela apagada, com o app minimizado e com a janela fechada (no Android, o serviço em primeiro plano mostra "Tocando em segundo plano" e o motor do Flutter fica guardado no processo; no iPhone, `UIBackgroundModes audio` e sessão de áudio de reprodução). No iPhone, se você remover o app da lista de apps abertos, o vídeo para. No Android, se o sistema forçar o encerramento do app, o vídeo pausa. O player usa `VideoPlayerOptions(allowBackgroundPlayback: true)`; sem essa opção o `video_player` pausa o vídeo ao ir para segundo plano.
 - Não faz login, não acessa inscrições e não salva histórico/favoritos.
 - Não abre links do YouTube recebidos de outros apps.
 - Se o YouTube bloquear o pedido ("confirme que você não é um robô"), o app

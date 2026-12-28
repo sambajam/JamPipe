@@ -60,6 +60,16 @@ class _InnerTubeClient {
 class YoutubeWeb {
   const YoutubeWeb._();
 
+  /// Chave pública do app web do YouTube (a mesma usada pelo NewPipe e yt-dlp).
+  static const String _apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+
+  /// Id de visitante da sessão (visitorData).
+  ///
+  /// O YouTube responde `LOGIN_REQUIRED` ("confirme que você não é um robô")
+  /// a pedidos de player sem este id. Por isso o JamPipe pega um no começo e
+  /// manda em todos os pedidos.
+  static String? _visitorData;
+
   static const String _webUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0';
   static const String _webClientVersion = '2.20260805.01.00';
@@ -341,9 +351,10 @@ class YoutubeWeb {
 
   /// Pede os dados do vídeo ao YouTube, tentando vários clientes oficiais.
   ///
-  /// Para cada cliente, tenta primeiro a rede do aparelho e depois só IPv4.
-  /// Assim o bloqueio "confirme que você não é um robô" (que costuma valer só
-  /// para um endereço ou família) não impede o vídeo de abrir.
+  /// Antes de tudo o JamPipe pega um visitorData (se ainda não tem). Depois
+  /// tenta cada cliente na rede do aparelho. Se todos levarem o bloqueio
+  /// "confirme que você não é um robô", repete a lista só pelo IPv4, porque
+  /// o bloqueio costuma valer só para uma família de endereço.
   static Future<Map<String, dynamic>> _fetchPlayer(String videoId) async {
     final body = <String, dynamic>{
       'videoId': videoId,
@@ -355,55 +366,76 @@ class YoutubeWeb {
     Object? hardError;
     Object? lastError;
 
-    for (final client in _playerClients) {
-      for (final family in const <_IpFamily>[_IpFamily.any, _IpFamily.ipv4]) {
-        final Map<String, dynamic> player;
-        try {
-          player = await _postJson(
-            'player',
-            client.context(),
-            body,
-            client.headers(),
-            family: family,
-          );
-        } on _HttpStatusException catch (error) {
-          lastError = Exception(error.message);
-          continue;
-        } catch (error) {
-          if (family == _IpFamily.ipv4) {
-            // Sem rota IPv4 (por exemplo, rede só IPv6): tenta o próximo
-            // cliente pela rede normal.
-            lastError = error;
-            continue;
+    await _ensureVisitorData();
+
+    for (final family in const <_IpFamily>[_IpFamily.any, _IpFamily.ipv4]) {
+      if (family == _IpFamily.ipv4) {
+        if (!botBlocked) break;
+        await _ensureVisitorData(family: family);
+      }
+      for (final client in _playerClients) {
+        var retriedWithFreshVisitor = false;
+        while (true) {
+          final visitorBefore = _visitorData;
+          final Map<String, dynamic> player;
+          try {
+            player = await _postJson(
+              'player',
+              client.context(),
+              body,
+              client.headers(),
+              family: family,
+            );
+          } on _HttpStatusException catch (error) {
+            lastError = Exception(error.message);
+            break;
+          } catch (error) {
+            if (family == _IpFamily.ipv4) {
+              // Sem rota IPv4 (por exemplo, rede só IPv6): tenta o próximo
+              // cliente.
+              lastError = error;
+              break;
+            }
+            rethrow;
           }
-          rethrow;
-        }
 
-        final playability = _map(player['playabilityStatus']);
-        final state = _text(playability['status']);
-        final reason = _text(playability['reason']).trim();
+          final playability = _map(player['playabilityStatus']);
+          final state = _text(playability['status']);
+          final reason = _text(playability['reason']).trim();
 
-        if (state == 'OK') {
-          // Só aceita a resposta se ela trouxer um formato que o player toca.
-          // Em transmissões ao vivo, por exemplo, o cliente IOS devolve só
-          // adaptiveFormats sem URL (ou sem HLS), e o app antes ficava com
-          // esse cliente e mostrava "sem formato disponível". Nesse caso
-          // tenta o próximo cliente, que pode entregar o HLS.
-          if (_hasUsableStreams(_map(player['streamingData']))) return player;
-          emptyOk = true;
-          continue;
+          if (state == 'OK') {
+            // Só aceita a resposta se ela trouxer um formato que o player toca.
+            // Em transmissões ao vivo, por exemplo, o cliente IOS devolve só
+            // adaptiveFormats sem URL (ou sem HLS), e o app antes ficava com
+            // esse cliente e mostrava "sem formato disponível". Nesse caso
+            // tenta o próximo cliente, que pode entregar o HLS.
+            if (_hasUsableStreams(_map(player['streamingData']))) return player;
+            emptyOk = true;
+            break;
+          }
+          if (_isBotCheck(reason)) {
+            botBlocked = true;
+            // O YouTube às vezes devolve um visitorData novo junto com a
+            // recusa. Tenta este cliente mais uma vez com o id novo.
+            final fresh = _visitorData;
+            if (!retriedWithFreshVisitor &&
+                fresh != null &&
+                fresh.isNotEmpty &&
+                fresh != visitorBefore) {
+              retriedWithFreshVisitor = true;
+              continue;
+            }
+            break;
+          }
+          // Vídeo indisponível, com idade, privado etc.: guarda o motivo e
+          // tenta outro cliente, porque alguns recusam vídeos infantis.
+          hardError ??= Exception(
+            reason.isNotEmpty
+                ? reason
+                : 'Este vídeo não está disponível ($state).',
+          );
+          break;
         }
-        if (_isBotCheck(reason)) {
-          botBlocked = true;
-          continue;
-        }
-        // Vídeo indisponível, com idade, privado etc.: guarda o motivo e
-        // tenta outro cliente, porque alguns recusam vídeos infantis.
-        hardError ??= Exception(
-          reason.isNotEmpty
-              ? reason
-              : 'Este vídeo não está disponível ($state).',
-        );
       }
     }
 
@@ -417,6 +449,29 @@ class YoutubeWeb {
     if (emptyOk) throw Exception('No streaming data found for this video.');
     throw lastError ??
         Exception('Não foi possível falar com o YouTube agora.');
+  }
+
+  /// Pega um visitorData do YouTube, se o app ainda não tiver um.
+  ///
+  /// Sem este id o player costuma responder "confirme que você não é um
+  /// robô". Se a chamada falhar, o app segue sem o id e ainda tenta os
+  /// clientes.
+  static Future<void> _ensureVisitorData({
+    _IpFamily family = _IpFamily.any,
+  }) async {
+    if (_visitorData != null && _visitorData!.isNotEmpty) return;
+    try {
+      await _postJson(
+        'visitor_id',
+        _webContext(),
+        const <String, dynamic>{},
+        _webHeaders(),
+        family: family,
+        query: const <String, String>{'key': _apiKey},
+      );
+    } catch (_) {
+      // Sem visitorData: os pedidos ainda são feitos, sem o id.
+    }
   }
 
   /// A resposta tem HLS ou algum MP4 progressivo com URL.
@@ -830,7 +885,18 @@ class YoutubeWeb {
     Map<String, dynamic> body,
     Map<String, String> headers, {
     _IpFamily family = _IpFamily.any,
+    Map<String, String>? query,
   }) async {
+    final visitor = _visitorData;
+    final outContext = Map<String, dynamic>.from(context);
+    final contextClient = outContext['client'];
+    if (visitor != null && visitor.isNotEmpty && contextClient is Map) {
+      outContext['client'] = <String, dynamic>{
+        ...Map<String, dynamic>.from(contextClient),
+        'visitorData': visitor,
+      };
+    }
+
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     if (family == _IpFamily.ipv4) {
@@ -838,7 +904,12 @@ class YoutubeWeb {
     }
     try {
       final uri = Uri.parse(
-        'https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false',
+        'https://www.youtube.com/youtubei/v1/$endpoint',
+      ).replace(
+        queryParameters: <String, String>{
+          'prettyPrint': 'false',
+          ...?query,
+        },
       );
       final request = await client
           .postUrl(uri)
@@ -848,8 +919,11 @@ class YoutubeWeb {
           headers['Accept-Language'] ?? 'pt-BR,pt;q=0.9';
       request.headers.set(HttpHeaders.acceptLanguageHeader, acceptLanguage);
       headers.forEach((name, value) => request.headers.set(name, value));
+      if (visitor != null && visitor.isNotEmpty) {
+        request.headers.set('X-Goog-Visitor-Id', visitor);
+      }
       request.add(utf8.encode(jsonEncode(<String, dynamic>{
-        'context': context,
+        'context': outContext,
         ...body,
       })));
 
@@ -877,7 +951,13 @@ class YoutubeWeb {
       if (decoded is! Map) {
         throw Exception('Resposta inválida do YouTube.');
       }
-      return Map<String, dynamic>.from(decoded);
+      final result = Map<String, dynamic>.from(decoded);
+      // Guarda o visitorData que o YouTube mandou (a sessão continua a mesma).
+      final freshVisitor = _text(
+        _map(result['responseContext'])['visitorData'],
+      ).trim();
+      if (freshVisitor.isNotEmpty) _visitorData = freshVisitor;
+      return result;
     } finally {
       client.close(force: true);
     }

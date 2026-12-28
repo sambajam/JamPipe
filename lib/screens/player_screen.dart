@@ -144,6 +144,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(option.url),
       httpHeaders: const {'User-Agent': _playerUserAgent},
+      // Sem esta opção o video_player pausa o vídeo quando o app vai para
+      // segundo plano. O JamPipe mantém o áudio tocando com a tela apagada,
+      // com o app minimizado e com a janela fechada (no Android o serviço em
+      // primeiro plano segura o processo; no iOS o audio é modo de fundo).
+      videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
     );
 
     try {
