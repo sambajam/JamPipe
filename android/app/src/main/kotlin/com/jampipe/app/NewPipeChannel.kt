@@ -64,7 +64,11 @@ object NewPipeChannel {
                     }
 
                     "setAwake" -> {
-                        setPlaying(app, arguments["enabled"] as? Boolean ?: false)
+                        // Aceita {"enabled": true/false} e também um booleano direto.
+                        val enabled = (arguments["enabled"] as? Boolean)
+                            ?: (call.arguments as? Boolean)
+                            ?: false
+                        setPlaying(app, enabled)
                         result.success(null)
                     }
 

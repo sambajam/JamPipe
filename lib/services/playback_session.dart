@@ -247,13 +247,17 @@ class PlaybackSession extends ChangeNotifier {
     final playing = controller.value.isPlaying;
     if (playing == _awakeHeld) return;
     _awakeHeld = playing;
-    _powerChannel.invokeMethod<void>('setAwake', playing).catchError((_) {});
+    _powerChannel
+        .invokeMethod<void>('setAwake', <String, Object>{'enabled': playing})
+        .catchError((_) {});
   }
 
   void _releaseAwake() {
     if (!_awakeHeld) return;
     _awakeHeld = false;
-    _powerChannel.invokeMethod<void>('setAwake', false).catchError((_) {});
+    _powerChannel
+        .invokeMethod<void>('setAwake', <String, Object>{'enabled': false})
+        .catchError((_) {});
   }
 
   void _onControllerChanged() {

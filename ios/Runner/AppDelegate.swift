@@ -46,8 +46,12 @@ import UIKit
         result(FlutterMethodNotImplemented)
         return
       }
-      let args = call.arguments as? [String: Any]
-      let enabled = args?["enabled"] as? Bool ?? false
+      let enabled: Bool
+      if let args = call.arguments as? [String: Any] {
+        enabled = args["enabled"] as? Bool ?? false
+      } else {
+        enabled = call.arguments as? Bool ?? false
+      }
       let session = AVAudioSession.sharedInstance()
       do {
         if enabled {
