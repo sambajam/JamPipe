@@ -80,6 +80,7 @@ class AppStrings {
   );
   String get pause => _t('Pausar', 'Pause');
   String get play => _t('Reproduzir', 'Play');
+  String get closePlayer => _t('Fechar player', 'Close player');
   String get fullscreen => _t('Tela cheia', 'Fullscreen');
   String get channelLabel => _t('CANAL', 'CHANNEL');
   String get unknownChannel => _t('Canal desconhecido', 'Unknown channel');

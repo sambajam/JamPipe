@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
 
 import '../models/app_settings.dart';
 import '../models/video_item.dart';
 import '../services/newpipe_api.dart';
+import '../services/playback_session.dart';
 import '../services/settings_controller.dart';
 import '../theme.dart';
 import '../utils/app_strings.dart';
@@ -378,6 +380,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: _searchQuery != null
                       ? _buildSearchContent(strings)
                       : _buildFeedContent(strings),
+                ),
+                ListenableBuilder(
+                  listenable: PlaybackSession.instance,
+                  builder: (context, _) {
+                    final session = PlaybackSession.instance;
+                    if (!session.showMiniPlayer) return const SizedBox.shrink();
+                    return _MiniPlayerBar(session: session);
+                  },
                 ),
               ],
             ),
@@ -802,6 +812,101 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Barra compacta que aparece quando o player foi fechado e o vídeo continua
+/// tocando. Tocar no título reabre o player; o X para a reprodução.
+class _MiniPlayerBar extends StatelessWidget {
+  const _MiniPlayerBar({required this.session});
+
+  final PlaybackSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = session.controller!;
+    final video = session.video!;
+    final strings = currentStrings;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: JamColors.surface,
+        border: Border(top: BorderSide(color: JamColors.border)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final duration = value.duration.inMilliseconds;
+              final progress = duration > 0
+                  ? (value.position.inMilliseconds / duration).clamp(
+                      0.0,
+                      1.0,
+                    )
+                  : 0.0;
+              return LinearProgressIndicator(
+                value: progress,
+                minHeight: 2,
+                backgroundColor: JamColors.surfaceHigh,
+              );
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 2, 4),
+            child: Row(
+              children: [
+                ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) => IconButton(
+                    tooltip: value.isPlaying ? strings.pause : strings.play,
+                    onPressed: session.togglePlay,
+                    icon: Icon(
+                      value.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: JamColors.primary,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PlayerScreen(video: video),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        video.title.isEmpty
+                            ? strings.untitledVideo
+                            : video.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: strings.closePlayer,
+                  onPressed: session.stop,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: JamColors.muted,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

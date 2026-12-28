@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -30,6 +31,40 @@ import UIKit
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+
+    // Reprodução em segundo plano: ativa a sessão de áudio para o vídeo
+    // continuar tocando com o app minimizado, com a tela apagada e com o
+    // player fechado.
+    let powerChannel = FlutterMethodChannel(
+      name: "com.jampipe.app/newpipe",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    powerChannel.setMethodCallHandler { call, result in
+      guard call.method == "setAwake" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any]
+      let enabled = args?["enabled"] as? Bool ?? false
+      let session = AVAudioSession.sharedInstance()
+      do {
+        if enabled {
+          try session.setCategory(.playback, mode: .moviePlayback, options: [])
+          try session.setActive(true)
+        } else {
+          try session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        result(nil)
+      } catch {
+        result(
+          FlutterError(
+            code: "AUDIO_SESSION",
+            message: error.localizedDescription,
+            details: nil
+          )
+        )
       }
     }
   }

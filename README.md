@@ -35,7 +35,7 @@ mesma API do YouTube.
 ### Limites desta versão
 
 - Não baixa vídeos para o celular.
-- Não toca em janela flutuante. O áudio continua tocando em segundo plano: com a tela apagada, com o app minimizado e com a janela fechada (no Android, o serviço em primeiro plano mostra "Tocando em segundo plano" e o motor do Flutter fica guardado no processo; no iPhone, `UIBackgroundModes audio` e sessão de áudio de reprodução). No iPhone, se você remover o app da lista de apps abertos, o vídeo para. No Android, se o sistema forçar o encerramento do app, o vídeo pausa. O player usa `VideoPlayerOptions(allowBackgroundPlayback: true)`; sem essa opção o `video_player` pausa o vídeo ao ir para segundo plano.
+- Não toca em janela flutuante. O áudio continua tocando em segundo plano e depois de fechar a janela do player: a reprodução fica em uma sessão global (`lib/services/playback_session.dart`), não na tela. Ao voltar para a tela inicial aparece um mini player para pausar, fechar ou reabrir o vídeo. Com a tela apagada e com o app minimizado também continua: no Android, o serviço em primeiro plano mostra "Tocando em segundo plano" e o motor do Flutter fica guardado no processo, com wake lock; no iPhone, `UIBackgroundModes audio` e a sessão de áudio `playback` é ativada pelo canal nativo `setAwake` quando o vídeo começa. No iPhone, se você remover o app da lista de apps abertos, o vídeo para. No Android, se o sistema forçar o encerramento do app, o vídeo pausa. O player usa `VideoPlayerOptions(allowBackgroundPlayback: true)`; sem essa opção o `video_player` pausa o vídeo ao ir para segundo plano.
 - Não faz login, não acessa inscrições e não salva histórico/favoritos.
 - Não abre links do YouTube recebidos de outros apps.
 - Se o YouTube bloquear o pedido ("confirme que você não é um robô"), o app
@@ -96,6 +96,7 @@ Arquivos principais:
 | `lib/screens/home_screen.dart` | Cabeçalho com botão de configurações, busca, abas e lista de vídeos. |
 | `lib/screens/settings_screen.dart` | Idioma do app e filtros de região, idioma, gênero e ano. |
 | `lib/screens/player_screen.dart` | Player, controles, qualidade, descrição e relacionados. |
+| `lib/services/playback_session.dart` | Sessão global de reprodução: mantém o vídeo tocando fora da tela do player. |
 | `lib/models/app_settings.dart` | Preferências e filtros de conteúdo. |
 | `lib/services/settings_controller.dart` | Lê/salva preferências e avisa as telas. |
 | `lib/utils/app_strings.dart` | Textos da interface em português e inglês. |

@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../models/video_detail.dart';
 import '../models/video_item.dart';
 import '../services/newpipe_api.dart';
+import '../services/playback_session.dart';
 import '../theme.dart';
 import '../utils/app_strings.dart';
 import '../utils/formatters.dart';
@@ -16,6 +17,9 @@ import '../widgets/video_card.dart';
 
 /// Player do JamPipe: extrai os formatos com o NewPipe Extractor e toca com o
 /// player nativo do Android (ExoPlayer, via pacote video_player).
+///
+/// O vídeo em si pertence ao [PlaybackSession], não a esta tela. Fechar a
+/// janela do player não para a reprodução.
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, required this.video});
 
@@ -26,193 +30,38 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  static const String _playerUserAgent =
-      'Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0';
-
-  VideoPlayerController? _controller;
-  VideoDetail? _detail;
-  JamPipeException? _loadError;
-  String? _playbackError;
-  bool _loadingDetail = true;
-  bool _initializingPlayer = false;
-  int _selectedStream = 0;
   bool _descriptionExpanded = false;
   bool _fullscreen = false;
 
   double? _dragMs;
   bool _wasPlayingBeforeDrag = false;
-  int _playerRequest = 0;
-  bool _awakeHeld = false;
 
-  static const MethodChannel _powerChannel = MethodChannel(
-    'com.jampipe.app/newpipe',
-  );
-
-  /// Mantém a CPU ligada e o app em primeiro plano enquanto o vídeo toca:
-  /// continua com a tela apagada e com o app fechado (segundo plano).
-  void _syncAwake(VideoPlayerController controller) {
-    if (_controller != controller) return;
-    final playing = controller.value.isPlaying;
-    if (playing == _awakeHeld) return;
-    _awakeHeld = playing;
-    _powerChannel.invokeMethod<void>('setAwake', playing).catchError((_) {});
-  }
-
-  void _releaseAwake() {
-    if (!_awakeHeld) return;
-    _awakeHeld = false;
-    _powerChannel.invokeMethod<void>('setAwake', false).catchError((_) {});
-  }
+  PlaybackSession get _session => PlaybackSession.instance;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _session.attach();
+    Future<void>.microtask(() => _session.openIfNeeded(widget.video));
   }
 
   @override
   void dispose() {
-    _playerRequest++;
-    _releaseAwake();
-    final controller = _controller;
-    _controller = null;
-    controller?.dispose();
+    _session.detach();
     if (_fullscreen) _restorePortraitSystemUi();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    _loadError = null;
-    _playbackError = null;
-    _descriptionExpanded = false;
-
-    try {
-      final detail = await NewPipeApi.extract(widget.video.url);
-      if (!mounted) return;
-      setState(() {
-        _detail = detail;
-        _loadingDetail = false;
-        _selectedStream = 0;
-      });
-
-      // Tenta a melhor qualidade e, se ela falhar, a próxima.
-      final attempts = detail.streams.length < 2 ? detail.streams.length : 2;
-      for (var index = 0; index < attempts; index++) {
-        final started = await _startStream(index, autoPlay: true);
-        if (started || !mounted) break;
-      }
-    } on JamPipeException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadError = error;
-        _loadingDetail = false;
-      });
-    }
-  }
-
   void _retryLoad() {
-    setState(() {
-      _loadingDetail = true;
-      _loadError = null;
-      _playbackError = null;
-    });
-    _load();
-  }
-
-  Future<bool> _startStream(
-    int index, {
-    Duration? startAt,
-    required bool autoPlay,
-  }) async {
-    final detail = _detail;
-    if (detail == null || index < 0 || index >= detail.streams.length) {
-      return false;
-    }
-    final option = detail.streams[index];
-    final request = ++_playerRequest;
-    setState(() {
-      _selectedStream = index;
-      _initializingPlayer = true;
-      _playbackError = null;
-      _dragMs = null;
-    });
-
-    final previous = _controller;
-    _controller = null;
-    if (previous != null) await previous.dispose();
-
-    final controller = VideoPlayerController.networkUrl(
-      Uri.parse(option.url),
-      httpHeaders: const {'User-Agent': _playerUserAgent},
-      // Sem esta opção o video_player pausa o vídeo quando o app vai para
-      // segundo plano. O JamPipe mantém o áudio tocando com a tela apagada,
-      // com o app minimizado e com a janela fechada (no Android o serviço em
-      // primeiro plano segura o processo; no iOS o audio é modo de fundo).
-      videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
-    );
-
-    try {
-      await controller.initialize();
-      if (!mounted || request != _playerRequest) {
-        await controller.dispose();
-        return false;
-      }
-
-      await controller.setLooping(false);
-      if (startAt != null && startAt > Duration.zero) {
-        final duration = controller.value.duration;
-        final target = duration > Duration.zero && startAt > duration
-            ? Duration.zero
-            : startAt;
-        await controller.seekTo(target);
-      }
-      if (autoPlay) await controller.play();
-
-      if (!mounted || request != _playerRequest) {
-        await controller.dispose();
-        return false;
-      }
-      controller.addListener(() => _syncAwake(controller));
-      setState(() {
-        _controller = controller;
-        _initializingPlayer = false;
-      });
-      _syncAwake(controller);
-      return true;
-    } catch (error) {
-      debugPrint('JamPipe player: falha em ${option.label}: $error');
-      await controller.dispose();
-      if (!mounted || request != _playerRequest) return false;
-      setState(() {
-        _playbackError = currentStrings.playbackFormatError(option.label);
-        _initializingPlayer = false;
-      });
-      return false;
-    }
+    _session.retryLoad();
   }
 
   Future<void> _switchStream(int index) async {
-    if (_initializingPlayer || index == _selectedStream) return;
-    final controller = _controller;
-    final position = controller?.value.position;
-    final wasPlaying = controller?.value.isPlaying ?? false;
-    await _startStream(index, startAt: position, autoPlay: wasPlaying);
+    await _session.switchStream(index);
   }
 
   Future<void> _retryPlayback() async {
-    await _startStream(_selectedStream, autoPlay: true);
-  }
-
-  Future<void> _togglePlay(VideoPlayerController controller) async {
-    final value = controller.value;
-    if (value.isPlaying) {
-      await controller.pause();
-      return;
-    }
-    if (value.duration > Duration.zero && value.position >= value.duration) {
-      await controller.seekTo(Duration.zero);
-    }
-    await controller.play();
+    await _session.retryPlayback();
   }
 
   Future<void> _setFullscreen(bool enabled) async {
@@ -237,11 +86,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _openRelated(VideoItem video) async {
-    await _controller?.pause();
     if (!mounted) return;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => PlayerScreen(video: video)));
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => PlayerScreen(video: video)),
+    );
   }
 
   @override
@@ -251,7 +99,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _fullscreen) _setFullscreen(false);
       },
-      child: _fullscreen ? _buildFullscreen() : _buildNormal(),
+      child: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) =>
+            _fullscreen ? _buildFullscreen() : _buildNormal(),
+      ),
     );
   }
 
@@ -263,11 +115,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _buildNormal() {
-    final detail = _detail;
-    final error = _loadError;
+    final detail = _session.detail;
+    final error = _session.loadError;
 
     Widget body;
-    if (_loadingDetail && detail == null) {
+    if (_session.loadingDetail && detail == null) {
       body = _buildLoading();
     } else if (error != null) {
       body = _buildLoadError(error);
@@ -425,26 +277,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ],
               if (detail.related.isNotEmpty) ...[
                 const SizedBox(height: 22),
-                                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.play_circle_outline_rounded,
-                            size: 19,
-                            color: JamColors.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            currentStrings.upNext,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.play_circle_outline_rounded,
+                        size: 19,
+                        color: JamColors.primary,
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        currentStrings.upNext,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 for (final item in detail.related.take(12))
                   VideoCard(video: item, onTap: () => _openRelated(item)),
               ],
@@ -467,7 +319,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _buildVideoSurface({bool fullscreen = false}) {
-    final controller = _controller;
+    final controller = _session.controller;
     final padding = MediaQuery.paddingOf(context);
 
     return ColoredBox(
@@ -502,10 +354,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 return _buildControls(controller, playerValue, fullscreen);
               },
             )
-          else if (_initializingPlayer)
+          else if (_session.initializingPlayer)
             const Center(child: CircularProgressIndicator())
-          else if (_playbackError != null)
-            _buildPlaybackErrorOverlay(_playbackError!),
+          else if (_session.playbackError != null)
+            _buildPlaybackErrorOverlay(_session.playbackError!),
           if (fullscreen)
             Positioned(
               top: padding.top + 8,
@@ -602,7 +454,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         .clamp(0, maxMs)
         .toDouble();
 
-    final detail = _detail;
+    final detail = _session.detail;
     final isLiveLabel =
         detail != null && detail.durationSeconds < 0 && !hasDuration;
     final timeLabel = hasDuration
@@ -648,7 +500,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     tooltip: playerValue.isPlaying
                         ? currentStrings.pause
                         : currentStrings.play,
-                    onPressed: () => _togglePlay(controller),
+                    onPressed: _session.togglePlay,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 38,
@@ -803,6 +655,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _buildQualitySelector(List<VideoStreamOption> streams) {
+    final selectedStream = _session.selectedStream;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -838,7 +691,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             children: [
               for (var index = 0; index < streams.length; index++)
                 ChoiceChip(
-                  selected: index == _selectedStream,
+                  selected: index == selectedStream,
                   showCheckmark: false,
                   onSelected: (selected) {
                     if (selected) _switchStream(index);
@@ -847,14 +700,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   labelStyle: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: index == _selectedStream
+                    color: index == selectedStream
                         ? JamColors.onPrimary
                         : JamColors.muted,
                   ),
                   selectedColor: JamColors.primary,
                   backgroundColor: JamColors.surfaceHigh,
                   side: BorderSide(
-                    color: index == _selectedStream
+                    color: index == selectedStream
                         ? Colors.transparent
                         : JamColors.border,
                   ),
